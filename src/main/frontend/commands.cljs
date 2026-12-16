@@ -5,6 +5,7 @@
             [frontend.date :as date]
             [frontend.db :as db]
             [frontend.db.utils :as db-utils]
+            [frontend.format.callout :as callout]
             [frontend.handler.draw :as draw]
             [frontend.handler.notification :as notification]
             [frontend.handler.plugin :as plugin-handler]
@@ -156,25 +157,31 @@
   ([type]
    (->block type nil))
   ([type optional]
-   (let [format (get (state/get-edit-block) :block/format)
-         markdown-src? (and (= format :markdown)
-                            (= (string/lower-case type) "src"))
-         [left right] (cond
-                        markdown-src?
-                        ["```" "\n```"]
+   (let [format (or (get (state/get-edit-block) :block/format)
+                    (state/get-preferred-format))
+         markdown-callout? (and (= format :markdown)
+                                (callout/callout-command-type? type))
+         {:keys [template backward-pos]}
+         (if markdown-callout?
+           (callout/markdown-callout-template type optional)
+           (let [markdown-src? (and (= format :markdown)
+                                    (= (string/lower-case type) "src"))
+                 [left right] (cond
+                                markdown-src?
+                                ["```" "\n```"]
 
-                        :else
-                        (->> ["#+BEGIN_%s" "\n#+END_%s"]
-                             (map #(util/format %
-                                                (string/upper-case type)))))
-         template (str
-                   left
-                   (if optional (str " " optional) "")
-                   "\n"
-                   right)
-         backward-pos (if (= type "src")
-                        (+ 1 (count right))
-                        (count right))]
+                                :else
+                                (->> ["#+BEGIN_%s" "\n#+END_%s"]
+                                     (map #(util/format %
+                                                        (string/upper-case type)))))]
+             {:template (str
+                         left
+                         (if optional (str " " optional) "")
+                         "\n"
+                         right)
+              :backward-pos (if (= type "src")
+                              (+ 1 (count right))
+                              (count right))}))]
      [[:editor/input template {:type "block"
                                :last-pattern angle-bracket
                                :backward-pos backward-pos}]])))
@@ -191,9 +198,7 @@
   (->>
    (concat
     [["Quote" (->block "quote")]
-     ["Src" (->block "src" "")]
      ["Query" (->block "query")]
-     ["Latex export" (->block "export" "latex")]
      ;; FIXME: current page's format
      (when (= :org (state/get-preferred-format))
        ["Properties" (->properties)])
@@ -203,12 +208,23 @@
      ["Caution" (->block "caution")]
      ["Pinned" (->block "pinned")]
      ["Warning" (->block "warning")]
-     ["Example" (->block "example")]
-     ["Export" (->block "export")]
-     ["Verse" (->block "verse")]
-     ["Ascii" (->block "export" "ascii")]
-     ["Center" (->block "center")]
-     ["Comment" (->block "comment")]]
+     (when (not= :org (state/get-preferred-format))
+       ["Abstract" (->block "abstract")])
+     (when (not= :org (state/get-preferred-format))
+       ["Info" (->block "info")])
+     (when (not= :org (state/get-preferred-format))
+       ["Todo" (->block "todo")])
+     (when (not= :org (state/get-preferred-format))
+       ["Success" (->block "success")])
+     (when (not= :org (state/get-preferred-format))
+       ["Question" (->block "question")])
+     (when (not= :org (state/get-preferred-format))
+       ["Failure" (->block "failure")])
+     (when (not= :org (state/get-preferred-format))
+       ["Danger" (->block "danger")])
+     (when (not= :org (state/get-preferred-format))
+       ["Bug" (->block "bug")])
+     ["Example" (->block "example")]]
 
     ;; Allow user to modify or extend, should specify how to extend.
     (state/get-commands))

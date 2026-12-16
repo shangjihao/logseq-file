@@ -9,7 +9,7 @@ svg.add-button {
   }
 }
 
-svg.info {
+svg.info:not(.callout-icon) {
   fill: var(--ls-primary-text-color);
   transition: fill 200ms ease-in;
 }

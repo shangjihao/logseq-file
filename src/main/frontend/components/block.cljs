@@ -32,6 +32,7 @@
             [frontend.extensions.video.youtube :as youtube]
             [frontend.extensions.zotero :as zotero]
             [frontend.format.block :as block]
+            [frontend.format.callout :as callout]
             [frontend.format.mldoc :as mldoc]
             [frontend.fs :as fs]
             [frontend.handler.assets :as assets-handler]
@@ -3252,9 +3253,19 @@
       [:pre.pre-wrap-white-space
        (join-lines l)]
       ["Quote" l]
-      (->elem
-       :blockquote
-       (markup-elements-cp config l))
+      (if-let [{:keys [admonition-type raw-type foldable title-inlines body-blocks]}
+               (callout/parse-callout l)]
+        (ui/callout-admonition
+         {:admonition-type admonition-type
+          :raw-type        raw-type
+          :foldable        foldable
+          :title           (when (seq title-inlines)
+                             (map-inline config title-inlines))
+          :content         (when (seq body-blocks)
+                             (markup-elements-cp config body-blocks))})
+        (->elem
+         :blockquote
+         (markup-elements-cp config l)))
       ["Raw_Html" content]
       (when (not html-export?)
         [:div.raw_html {:dangerouslySetInnerHTML
