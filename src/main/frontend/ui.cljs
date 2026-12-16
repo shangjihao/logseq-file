@@ -17,6 +17,7 @@
             [frontend.handler.notification :as notification]
             [frontend.handler.plugin :as plugin-handler]
             [frontend.mixins :as mixins]
+            [frontend.format.callout :as callout]
             [frontend.mobile.util :as mobile-util]
             [frontend.modules.shortcut.config :as shortcut-config]
             [frontend.modules.shortcut.core :as shortcut]
@@ -822,22 +823,86 @@
         (if (not @collapsed?) (content) nil)
         content)]]))
 
+(defn- admonition-icon
+  [type]
+  (case (string/lower-case (name type))
+    "note"      svg/note
+    "tip"       svg/tip
+    "important" svg/important
+    "caution"   svg/caution
+    "warning"   svg/warning
+    "pinned"    svg/pinned
+    "abstract"  svg/callout-abstract
+    "info"      svg/callout-info
+    "todo"      svg/callout-todo
+    "success"   svg/callout-success
+    "question"  svg/callout-question
+    "failure"   svg/callout-failure
+    "danger"    svg/callout-danger
+    "bug"       svg/callout-bug
+    "example"   svg/callout-example
+    "quote"     svg/callout-quote
+    nil))
+
 (rum/defc admonition
   [type content]
   (let [type (name type)]
-    (when-let [icon (case (string/lower-case type)
-                      "note" svg/note
-                      "tip" svg/tip
-                      "important" svg/important
-                      "caution" svg/caution
-                      "warning" svg/warning
-                      "pinned" svg/pinned
-                      nil)]
+    (when-let [icon (admonition-icon type)]
       [:div.flex.flex-row.admonitionblock.align-items {:class type}
        [:div.pr-4.admonition-icon.flex.flex-col.justify-center
         {:title (string/capitalize type)} (icon)]
        [:div.ml-4.text-lg
         content]])))
+
+(rum/defcs callout-admonition
+  < (rum/local false ::collapsed?)
+    (rum/local nil ::prev-foldable)
+    {:will-mount (fn [state]
+                   (let [{:keys [foldable]} (first (:rum/args state))]
+                     (reset! (get state ::collapsed?) (= foldable :collapsed))
+                     (reset! (get state ::prev-foldable) foldable))
+                   state)
+     :will-update (fn [state]
+                    (let [{:keys [foldable]} (first (:rum/args state))
+                          prev-foldable (get state ::prev-foldable)]
+                      (when (not= @prev-foldable foldable)
+                        (reset! prev-foldable foldable)
+                        (reset! (get state ::collapsed?) (= foldable :collapsed))))
+                    state)}
+  [state {:keys [admonition-type raw-type foldable title content]}]
+  (let [type (name (or admonition-type "note"))]
+    (if (and (nil? title) (nil? foldable))
+      (admonition type content)
+      (let [icon (or (admonition-icon type) svg/note)
+            collapsed-atom (get state ::collapsed?)
+            collapsed? (boolean (and foldable @collapsed-atom))
+            label (string/capitalize (or raw-type type))
+            toggle-fold (fn [e]
+                          (when (and (or (nil? (.-button e)) (zero? (.-button e)))
+                                     (not (callout/interactive-title-target? (.-target e))))
+                            (util/stop e)
+                            (swap! collapsed-atom not)))
+            stop-title-click (fn [e]
+                               (when-not (callout/interactive-title-target? (.-target e))
+                                 (util/stop e)))]
+        [:div.flex.flex-row.admonitionblock.align-items.callout-admonition
+         {:class (str type (when collapsed? " is-collapsed"))}
+         [:div.pr-4.admonition-icon.flex.flex-col.justify-center
+          {:title label}
+          (icon)]
+         [:div.ml-4.text-lg.flex-1.min-w-0
+          [:div.callout-title
+           (cond-> {}
+             foldable (assoc :class "is-foldable cursor-pointer"
+                             :on-mouse-down toggle-fold
+                             :on-click stop-title-click))
+           (when foldable
+             (rotating-arrow collapsed?))
+           [:span.callout-title-inner (or title label)]]
+          (when (some? content)
+            [:div.callout-body
+             {:class (when collapsed? "hidden")}
+             content])]]))))
 
 (rum/defcs catch-error
   < {:did-catch

@@ -121,6 +121,144 @@
         C339.535,328.526,339.142,287.519,322.397,252.352z M201.513,216.553c0,0-16.568-16.568-21.323-21.035
         c37.027-10.806,61.375,4.323,61.375,4.323C218.946,192.781,201.513,216.553,201.513,216.553z"}]])
 
+(rum/defc callout-abstract
+  []
+  [:svg.h-8.w-8.abstract.callout-icon
+   {:view-box        "0 0 24 24"
+    :fill            "none"
+    :stroke          "var(--color-cyan-600)"
+    :stroke-width    "2"
+    :stroke-linecap  "round"
+    :stroke-linejoin "round"}
+   [:rect {:x "8" :y "2" :width "8" :height "4" :rx "1" :ry "1"}]
+   [:path {:d "M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"}]
+   [:path {:d "M12 11h4"}]
+   [:path {:d "M12 16h4"}]
+   [:path {:d "M8 11h.01"}]
+   [:path {:d "M8 16h.01"}]])
+
+(rum/defc callout-info
+  []
+  [:svg.h-8.w-8.info.callout-icon
+   {:view-box        "0 0 24 24"
+    :fill            "none"
+    :stroke          "var(--color-blue-600)"
+    :stroke-width    "2"
+    :stroke-linecap  "round"
+    :stroke-linejoin "round"}
+   [:circle {:cx "12" :cy "12" :r "10"}]
+   [:path {:d "M12 16v-4"}]
+   [:path {:d "M12 8h.01"}]])
+
+(rum/defc callout-todo
+  []
+  [:svg.h-8.w-8.todo.callout-icon
+   {:view-box        "0 0 24 24"
+    :fill            "none"
+    :stroke          "var(--color-blue-600)"
+    :stroke-width    "2"
+    :stroke-linecap  "round"
+    :stroke-linejoin "round"}
+   [:circle {:cx "12" :cy "12" :r "10"}]
+   [:path {:d "m9 12 2 2 4-4"}]])
+
+(rum/defc callout-success
+  []
+  [:svg.h-8.w-8.success.callout-icon
+   {:view-box        "0 0 24 24"
+    :fill            "none"
+    :stroke          "var(--color-green-600)"
+    :stroke-width    "2"
+    :stroke-linecap  "round"
+    :stroke-linejoin "round"}
+   [:path {:d "M20 6 9 17l-5-5"}]])
+
+(rum/defc callout-question
+  []
+  [:svg.h-8.w-8.question.callout-icon
+   {:view-box        "0 0 24 24"
+    :fill            "none"
+    :stroke          "var(--color-yellow-600)"
+    :stroke-width    "2"
+    :stroke-linecap  "round"
+    :stroke-linejoin "round"}
+   [:circle {:cx "12" :cy "12" :r "10"}]
+   [:path {:d "M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"}]
+   [:path {:d "M12 17h.01"}]])
+
+(rum/defc callout-failure
+  []
+  [:svg.h-8.w-8.failure.callout-icon
+   {:view-box        "0 0 24 24"
+    :fill            "none"
+    :stroke          "var(--color-red-600)"
+    :stroke-width    "2"
+    :stroke-linecap  "round"
+    :stroke-linejoin "round"}
+   [:circle {:cx "12" :cy "12" :r "10"}]
+   [:path {:d "m15 9-6 6"}]
+   [:path {:d "m9 9 6 6"}]])
+
+(rum/defc callout-danger
+  []
+  [:svg.h-8.w-8.danger.callout-icon
+   {:view-box        "0 0 24 24"
+    :fill            "none"
+    :stroke          "var(--color-red-600)"
+    :stroke-width    "2"
+    :stroke-linecap  "round"
+    :stroke-linejoin "round"}
+   [:polygon {:points "13 2 3 14 12 14 11 22 21 10 12 10 13 2"}]])
+
+(rum/defc callout-bug
+  []
+  [:svg.h-8.w-8.bug.callout-icon
+   {:view-box        "0 0 24 24"
+    :fill            "none"
+    :stroke          "var(--color-red-600)"
+    :stroke-width    "2"
+    :stroke-linecap  "round"
+    :stroke-linejoin "round"}
+   [:path {:d "m8 2 1.88 1.88"}]
+   [:path {:d "M14.12 3.88 16 2"}]
+   [:path {:d "M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"}]
+   [:path {:d "M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"}]
+   [:path {:d "M12 20v-9"}]
+   [:path {:d "M6.53 9C4.6 8.8 3 7.1 3 5"}]
+   [:path {:d "M6 13H2"}]
+   [:path {:d "M3 21c0-2.1 1.7-3.9 3.8-4"}]
+   [:path {:d "M20.97 5c0 2.1-1.6 3.8-3.5 4"}]
+   [:path {:d "M22 13h-4"}]
+   [:path {:d "M17.2 17c2.1.1 3.8 1.9 3.8 4"}]])
+
+(rum/defc callout-example
+  []
+  [:svg.h-8.w-8.example.callout-icon
+   {:view-box        "0 0 24 24"
+    :fill            "none"
+    :stroke          "var(--color-purple-600)"
+    :stroke-width    "2"
+    :stroke-linecap  "round"
+    :stroke-linejoin "round"}
+   [:line {:x1 "8" :x2 "21" :y1 "6" :y2 "6"}]
+   [:line {:x1 "8" :x2 "21" :y1 "12" :y2 "12"}]
+   [:line {:x1 "8" :x2 "21" :y1 "18" :y2 "18"}]
+   [:line {:x1 "3" :x2 "3.01" :y1 "6" :y2 "6"}]
+   [:line {:x1 "3" :x2 "3.01" :y1 "12" :y2 "12"}]
+   [:line {:x1 "3" :x2 "3.01" :y1 "18" :y2 "18"}]])
+
+(rum/defc callout-quote
+  []
+  [:svg.h-8.w-8.quote.callout-icon
+   {:view-box        "0 0 24 24"
+    :fill            "none"
+    :stroke          "currentColor"
+    :stroke-width    "2"
+    :stroke-linecap  "round"
+    :stroke-linejoin "round"}
+   [:path {:d "M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1z"}]
+   [:path {:d "M15 21c3 0 7-1 7-8V5c0-1.25-.757-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2h.75c0 2.25.25 4-2.75 4v3c0 1 0 1 1 1z"}]])
+
 
 (rum/defc caret-up
   []
