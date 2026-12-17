@@ -1,0 +1,30 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    devDependencies:
+      '@logseq/nbb-logseq':
+        specifier: ^1.2.173
+        version: 1.2.173
+
+packages:
+
+  '@logseq/nbb-logseq@1.2.173':
+    resolution: {integrity: sha512-ABKPtVnSOiS4Zpk9+UTaGcs5H6EUmRADr9FJ0aEAVpa0WfAyvUbX/NgkQGMe1kKRv3EbIuLwaxfy+txr31OtAg==}
+    hasBin: true
+
+  import-meta-resolve@2.2.2:
+    resolution: {integrity: sha512-f8KcQ1D80V7RnqVm+/lirO9zkOxjGxhaTC1IPrBGd3MEfNgmNG67tSUO9gTi2F3Blr2Az6g1vocaxzkVnWl9MA==}
+
+snapshots:
+
+  '@logseq/nbb-logseq@1.2.173':
+    dependencies:
+      import-meta-resolve: 2.2.2
+
+  import-meta-resolve@2.2.2: {}

@@ -11,9 +11,18 @@
     "postinstall": "pnpm build:amplify"
   },
   "devDependencies": {
+    "assert": "^2.1.0",
+    "browserify-zlib": "^0.2.0",
     "buffer": "^5.5.0",
+    "crypto-browserify": "^3.12.1",
+    "os-browserify": "^0.3.0",
     "parcel": "2.8.3",
-    "punycode": "^1.4.1"
+    "path-browserify": "^1.0.1",
+    "punycode": "^1.4.1",
+    "querystring-es3": "^0.2.1",
+    "stream-browserify": "^3.0.0",
+    "stream-http": "^3.2.0",
+    "util": "^0.12.5"
   },
   "dependencies": {
     "@aws-amplify/ui-react": "^4.3.8",

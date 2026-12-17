@@ -39,12 +39,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'yarn'
-          cache-dependency-path: deps/graph-parser/yarn.lock
+          cache: 'pnpm'
+          cache-dependency-path: deps/graph-parser/pnpm-lock.yaml
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -72,14 +75,14 @@ jobs:
         if: steps.clojure-deps.outputs.cache-hit != 'true'
         run: clojure -A:test -P
 
-      - name: Fetch yarn deps
-        run: yarn install --frozen-lockfile
+      - name: Fetch pnpm deps
+        run: pnpm install --frozen-lockfile --ignore-workspace
 
       - name: Run ClojureScript tests
         run: clojure -M:test
 
       - name: Run nbb-logseq tests
-        run: yarn test
+        run: pnpm test
 
       # In this job because it depends on an npm package
       - name: Load namespaces into nbb-logseq

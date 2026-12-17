@@ -393,8 +393,8 @@
                                       ratio (.toFixed (/ offset width) 6)
                                       ratio (if (= handler-position :west) (- 1 ratio) ratio)]
                                   (when (and (> ratio min-ratio) (< ratio max-ratio) (not (zero? keyboard-step)))
-                                    (do (add-resizing-class)
-                                        (set-width! ratio)))))))
+                                    (add-resizing-class)
+                                    (set-width! ratio))))))
              (.on "keyup" remove-resizing-class)))
        #())
      [])

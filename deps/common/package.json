@@ -6,6 +6,6 @@
     "@logseq/nbb-logseq": "^1.2.173"
   },
   "scripts": {
-    "test": "yarn nbb-logseq -cp test -m nextjournal.test-runner"
+    "test": "nbb-logseq -cp test -m nextjournal.test-runner"
   }
 }

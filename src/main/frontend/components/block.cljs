@@ -1874,8 +1874,6 @@
                   (str "#" tag)])))
            tags))))
 
-(declare block-content)
-
 (defn build-block-title
   [config {:block/keys [title marker pre-block? properties level]
            :as t}]
@@ -3095,8 +3093,6 @@
 (defn map-inline
   [config col]
   (map #(inline config %) col))
-
-(declare ->hiccup)
 
 (rum/defc src-cp < rum/static
   [config options html-export?]
