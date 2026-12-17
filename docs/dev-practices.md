@@ -120,9 +120,9 @@ The only solution is automatic end-to-end tests - adding tests for GUI software 
 To run end to end tests
 
 ```sh
-yarn electron-watch
+pnpm electron-watch
 # in another shell
-yarn e2e-test # or npx playwright test
+pnpm e2e-test # or npx playwright test
 ```
 
 If e2e failed after first running:
@@ -147,7 +147,7 @@ https://github.com/logseq/logseq/actions/runs/3574600322.
 Our unit tests use the [shadow-cljs test-runner](https://shadow-cljs.github.io/docs/UsersGuide.html#_testing). To run them:
 
 ```bash
-yarn test
+pnpm test
 ```
 
 By convention, a namespace's tests are found at a corresponding namespace
@@ -352,15 +352,15 @@ include a JS console and HTML inspector.
 
 If dev app launch failed after electron upgrade:
 ```sh
-yarn
-yarn watch
+pnpm install
+pnpm watch
 ```
 In another window:
 ```sh
 cd static
-yarn
+pnpm install --ignore-workspace
 cd ..
-yarn dev-electron-app
+pnpm dev-electron-app
 ```
 and kill all electron process
-Then a normal start happens via `yarn dev-electron-app`
+Then a normal start happens via `pnpm dev-electron-app`

@@ -1,17 +1,18 @@
 {
   "name": "logseq-amplify",
   "version": "0.0.1",
+  "packageManager": "pnpm@10.33.0",
   "description": "Amplify components for Logseq",
   "license": "MIT",
   "scripts": {
     "dev:amplify": "parcel watch ./src/amplify.ts --dist-dir ../src/main/frontend/ --no-hmr --no-source-maps",
     "dev:examples": "parcel serve ./examples/index.html",
     "build:amplify": "parcel build ./src/amplify.ts --no-source-maps",
-    "postinstall": "yarn build:amplify"
+    "postinstall": "pnpm build:amplify"
   },
   "devDependencies": {
     "buffer": "^5.5.0",
-    "parcel": "^2.8.3",
+    "parcel": "2.8.3",
     "punycode": "^1.4.1"
   },
   "dependencies": {
@@ -38,6 +39,11 @@
         "react": false,
         "react-dom": false
       }
+    }
+  },
+  "pnpm": {
+    "overrides": {
+      "@lezer/lr": "1.3.14"
     }
   }
 }

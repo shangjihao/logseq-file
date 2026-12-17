@@ -194,7 +194,7 @@
     \"dir\": \"/Users/me/Documents/untitled folder 31\"}
   ```
 
-  * you also need to open logseq-app(or yarn electron-watch),
+  * you also need to open logseq-app(or pnpm electron-watch),
     and open <dir> and start file-sync"
   [& _args]
   (setup-vars)

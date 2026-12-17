@@ -40,14 +40,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'yarn'
+          cache: 'pnpm'
           cache-dependency-path: |
-            yarn.lock
-            static/yarn.lock
+            pnpm-lock.yaml
+            static/pnpm-lock.yaml
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -74,16 +77,16 @@ jobs:
         if: steps.clojure-deps.outputs.cache-hit != 'true'
         run: clojure -A:cljs -P
 
-      - name: Fetch yarn deps
-        run: yarn install --frozen-lockfile
+      - name: Fetch pnpm deps
+        run: pnpm install --frozen-lockfile
 
       - name: Run ClojureScript tests
         run: |
-          yarn cljs:test
+          pnpm cljs:test
           node static/tests.js
 
       - name: Run Electron main-process tests
-        run: yarn test:electron-js
+        run: pnpm test:electron-js
 
   lint:
     runs-on: ubuntu-22.04
@@ -126,14 +129,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'yarn'
+          cache: 'pnpm'
           cache-dependency-path: |
-            yarn.lock
-            static/yarn.lock
+            pnpm-lock.yaml
+            static/pnpm-lock.yaml
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -170,20 +176,20 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-shadow-cljs-
 
-      - name: Fetch yarn deps
-        run: yarn install
+      - name: Fetch pnpm deps
+        run: pnpm install --frozen-lockfile
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: true
 
       # NOTE: require the app to be build in debug mode(compile instead of build).
       - name: Prepare E2E test build
         run: |
-          yarn gulp:build && clojure -M:cljs compile app publishing electron
-          (cd static && yarn install && yarn rebuild:all)
+          pnpm gulp:build && clojure -M:cljs compile app publishing electron
+          (cd static && pnpm install --ignore-workspace --frozen-lockfile && pnpm rebuild:all)
 
-      # Exits with 0 if yarn.lock is up to date or 1 if we forgot to update it
-      - name: Ensure static yarn.lock is up to date
-        run: git diff --exit-code static/yarn.lock
+      # Exits with 0 if pnpm-lock.yaml is up to date or 1 if we forgot to update it
+      - name: Ensure static pnpm-lock.yaml is up to date
+        run: git diff --exit-code static/pnpm-lock.yaml
 
       - name: Install Fluxbox
         run: sudo apt-get update && sudo apt-get install -y fluxbox

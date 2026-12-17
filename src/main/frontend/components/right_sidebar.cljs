@@ -215,10 +215,7 @@
        (let [name (:block/name (db/entity db-id))]
          (menu-item {:on-click
                      (fn []
-                       (let [link (if (db-model/whiteboard-page? name)
-                                    (rfe/href :whiteboard {:name name})
-                                    (rfe/href :page {:name name}))]
-                         (util/open-url link)))} (t :right-side-bar/pane-open-as-page)))))))
+                       (util/open-url (rfe/href :page {:name name})))} (t :right-side-bar/pane-open-as-page)))))))
 
 (rum/defc drop-indicator
   [idx drag-to]

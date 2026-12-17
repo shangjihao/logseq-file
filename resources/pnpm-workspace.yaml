@@ -1,0 +1,19 @@
+blockExoticSubdeps: false
+
+overrides:
+  '@electron/node-gyp': npm:node-gyp@12.4.0
+  electron: 43.4.1
+  node-abi: 4.33.0
+  node-gyp: ^12.2.0
+  string-width: 4.2.0
+  wrap-ansi: ^7.0.0
+  strip-ansi: ^6.0.1
+
+allowBuilds:
+  '@logseq/rsapi': true
+  '@sentry/cli': true
+  better-sqlite3: true
+  dugite: true
+  electron: true
+  electron-winstaller: true
+  esbuild: true
