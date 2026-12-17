@@ -15,7 +15,9 @@ pom.xml.asc
 
 node_modules/
 static/**
-!static/yarn.lock
+!static/.npmrc
+!static/pnpm-lock.yaml
+!static/pnpm-workspace.yaml
 tmp
 cljs-test-runner-out
 
@@ -47,7 +49,6 @@ ios/App/App/capacitor.config.json
 
 startup.png
 
-/src/main/frontend/tldraw-logseq.js
 /src/test/docs*
 ~*~
 

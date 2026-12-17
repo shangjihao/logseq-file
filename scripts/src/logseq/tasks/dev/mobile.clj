@@ -43,8 +43,8 @@
   []
   (println "set-system-env")
   (set-system-env)
-  (doseq [cmd ["yarn clean"
-               "yarn app-watch"]]
+  (doseq [cmd ["pnpm clean"
+               "pnpm app-watch"]]
     (println cmd)
     (shell cmd)))
 
@@ -64,10 +64,10 @@
   "Build iOS app release"
   []
   (shell "git checkout capacitor.config.ts")
-  (shell "yarn run-ios-release"))
+  (shell "pnpm run-ios-release"))
 
 (defn run-android-release
   "Build Android app release"
   []
   (shell "git checkout capacitor.config.ts")
-  (shell "yarn run-android-release"))
+  (shell "pnpm run-android-release"))

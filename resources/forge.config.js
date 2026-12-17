@@ -1,7 +1,16 @@
 const path = require('path')
 const fs = require('fs')
 
+const shouldSignAndNotarize = Boolean(
+  process.env['APPLE_ID'] &&
+  process.env['APPLE_ID_PASSWORD'] &&
+  process.env['APPLE_TEAM_ID']
+)
+
 module.exports = {
+  rebuildConfig: {
+    projectRootPath: __dirname,
+  },
   packagerConfig: {
     name: 'Logseq-OG',
     icon: './icons/logseq_big_sur.icns',
@@ -14,19 +23,23 @@ module.exports = {
         "schemes": "logseq-og"
       }
     ],
-    osxSign: {
-      identity: 'Developer ID Application: Logseq Inc. (K378MFWK59)',
-      'hardened-runtime': true,
-      entitlements: 'entitlements.plist',
-      'entitlements-inherit': 'entitlements.plist',
-      'signature-flags': 'library'
-    },
-    osxNotarize: {
-      tool: 'notarytool',
-      appleId: process.env['APPLE_ID'],
-      appleIdPassword: process.env['APPLE_ID_PASSWORD'],
-      teamId: process.env['APPLE_TEAM_ID']
-    },
+    ...(shouldSignAndNotarize
+      ? {
+          osxSign: {
+            identity: process.env['APPLE_SIGN_IDENTITY'] || 'Developer ID Application: Logseq Inc. (K378MFWK59)',
+            'hardened-runtime': true,
+            entitlements: 'entitlements.plist',
+            'entitlements-inherit': 'entitlements.plist',
+            'signature-flags': 'library'
+          },
+          osxNotarize: {
+            tool: 'notarytool',
+            appleId: process.env['APPLE_ID'],
+            appleIdPassword: process.env['APPLE_ID_PASSWORD'],
+            teamId: process.env['APPLE_TEAM_ID']
+          },
+        }
+      : {}),
   },
   makers: [
     {

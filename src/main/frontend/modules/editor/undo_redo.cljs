@@ -236,14 +236,6 @@
     (notification/show!
      [:p (str "Undo/redo mode: " mode)])))
 
-(defn pause-listener!
-  []
-  (reset! *pause-listener true))
-
-(defn resume-listener!
-  []
-  (reset! *pause-listener false))
-
 (defn listen-db-changes!
   [{:keys [tx-data tx-meta] :as tx-report}]
   (when (and (seq tx-data)

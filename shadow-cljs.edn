@@ -5,7 +5,7 @@
  ;; "." for /static
  :dev-http {3001 ["static" "."]}
 
- :js-options {:js-package-dirs ["node_modules" "tldraw/apps"]}
+ :js-options {:js-package-dirs ["node_modules"]}
 
  :builds
  {:app {:target :browser
@@ -19,12 +19,6 @@
                   {:init-fn frontend.core/init}
                   :code-editor
                   {:entries [frontend.extensions.code]
-                   :depends-on #{:main}}
-                  :excalidraw
-                  {:entries [frontend.extensions.excalidraw]
-                   :depends-on #{:main}}
-                  :tldraw
-                  {:entries [frontend.extensions.tldraw]
                    :depends-on #{:main}}}
 
         :output-dir "./static/js"
@@ -101,12 +95,6 @@
                          {:init-fn frontend.publishing/init}
                          :code-editor
                          {:entries [frontend.extensions.code]
-                          :depends-on #{:main}}
-                         :excalidraw
-                         {:entries [frontend.extensions.excalidraw]
-                          :depends-on #{:main}}
-                         :tldraw
-                         {:entries [frontend.extensions.tldraw]
                           :depends-on #{:main}}}
 
                :output-dir "./static/js/publishing"

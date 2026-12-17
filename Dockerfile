@@ -4,7 +4,7 @@
 #       build-docker.yml and change the release channel from :latest to :testing
 
 # Builder image
-FROM clojure:temurin-11-tools-deps-1.11.1.1208-bullseye-slim as builder
+FROM clojure:temurin-21-tools-deps-bookworm-slim as builder
 
 ARG DEBIAN_FRONTEND=noninteractive
 
@@ -16,23 +16,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     gpg \
     build-essential libcairo2-dev libpango1.0-dev libjpeg-dev libgif-dev librsvg2-dev
 
-# install NodeJS & yarn
-RUN curl -sL https://deb.nodesource.com/setup_18.x | bash -
-
-RUN curl -sS https://dl.yarnpkg.com/debian/pubkey.gpg | gpg --dearmor | \
-    tee /etc/apt/trusted.gpg.d/yarn.gpg && \
-    echo "deb https://dl.yarnpkg.com/debian/ stable main" | \
-    tee /etc/apt/sources.list.d/yarn.list && \
-    apt-get update && apt-get install -y nodejs yarn
+# install NodeJS & pnpm
+RUN curl -sL https://deb.nodesource.com/setup_22.x | bash - && \
+    apt-get update && apt-get install -y nodejs && \
+    corepack enable && corepack prepare pnpm@10.33.0 --activate
 
 WORKDIR /data
 
 # build Logseq static resources
 RUN git clone -b master https://github.com/logseq/og.git .
 
-RUN yarn config set network-timeout 240000 -g && yarn install
+RUN pnpm install --frozen-lockfile
 
-RUN  yarn release 
+RUN pnpm release
 
 # Web App Runner image
 FROM nginx:1.24.0-alpine3.17

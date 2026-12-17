@@ -17,7 +17,7 @@ const outputFilePath = path.join(outputPath, '**')
 
 const css = {
   watchCSS () {
-    return cp.spawn(`yarn css:watch`, {
+    return cp.spawn(`pnpm css:watch`, {
       shell: true,
       stdio: 'inherit'
     })
@@ -25,7 +25,7 @@ const css = {
 
   buildCSS (...params) {
     return gulp.series(
-      () => exec(`yarn css:build`, {}),
+      () => exec(`pnpm css:build`, {}),
       css._optimizeCSSForRelease
     )(...params)
   },
@@ -39,20 +39,16 @@ const css = {
 
 const common = {
   clean () {
-    return del(['./static/**/*', '!./static/yarn.lock', '!./static/node_modules'])
+    return del(['./static/**/*', '!./static/.npmrc', '!./static/pnpm-lock.yaml', '!./static/pnpm-workspace.yaml', '!./static/node_modules'])
   },
 
   syncResourceFile () {
-    return gulp.src(resourceFilePath).pipe(gulp.dest(outputPath))
+    return gulp.src([resourceFilePath, path.join(resourcesPath, '.npmrc')]).pipe(gulp.dest(outputPath))
   },
 
   // NOTE: All assets from node_modules are copied to the output directory
   syncAssetFiles (...params) {
     return gulp.series(
-      () => gulp.src([
-        './node_modules/@excalidraw/excalidraw/dist/excalidraw-assets/**',
-        '!**/*/i18n-*.js'
-      ]).pipe(gulp.dest(path.join(outputPath, 'js', 'excalidraw-assets'))),
       () => gulp.src([
         'node_modules/katex/dist/katex.min.js',
         'node_modules/katex/dist/contrib/mhchem.min.js',
@@ -61,7 +57,7 @@ const common = {
         'node_modules/photoswipe/dist/umd/*.js',
         'node_modules/reveal.js/dist/reveal.js',
         'node_modules/shepherd.js/dist/js/shepherd.min.js',
-        'node_modules/marked/marked.min.js',
+        'node_modules/marked/lib/marked.umd.js',
         'node_modules/@highlightjs/cdn-assets/highlight.min.js',
         'node_modules/@isomorphic-git/lightning-fs/dist/lightning-fs.min.js',
         'packages/amplify/dist/amplify.js'
@@ -154,22 +150,22 @@ const common = {
   }
 }
 
-exports.electron = () => {
+exports.electron = async () => {
   if (!fs.existsSync(path.join(outputPath, 'node_modules'))) {
-    cp.execSync('yarn', {
+    cp.execSync('pnpm install --ignore-workspace', {
       cwd: outputPath,
       stdio: 'inherit'
     })
   }
 
-  cp.execSync('yarn electron:dev', {
+  cp.execSync('pnpm electron:dev', {
     cwd: outputPath,
     stdio: 'inherit'
   })
 }
 
 exports.electronMaker = async () => {
-  cp.execSync('yarn cljs:release-electron', {
+  cp.execSync('pnpm cljs:release-electron', {
     stdio: 'inherit'
   })
 
@@ -186,13 +182,13 @@ exports.electronMaker = async () => {
   fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2))
 
   if (!fs.existsSync(path.join(outputPath, 'node_modules'))) {
-    cp.execSync('yarn', {
+    cp.execSync('pnpm install --ignore-workspace', {
       cwd: outputPath,
       stdio: 'inherit'
     })
   }
 
-  cp.execSync('yarn electron:make', {
+  cp.execSync('pnpm electron:make', {
     cwd: outputPath,
     stdio: 'inherit'
   })

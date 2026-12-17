@@ -1,4 +1,5 @@
 (ns frontend.format.callout
+  "Parsing and template helpers for Obsidian-style Markdown callouts."
   (:require [clojure.string :as string]))
 
 (def ^:private alias->type

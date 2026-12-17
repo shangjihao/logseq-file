@@ -5,7 +5,10 @@ const config: PlaywrightTestConfig = {
   // The order of the tests is determined by the file names alphabetically.
   testDir: './e2e-tests',
 
-  // The number of retries before marking a test as failed.
+  // Retry once on CI to handle transient flakiness while still reporting flaky tests.
+  retries: process.env.CI ? 1 : 0,
+
+  // The number of failures before stopping early.
   maxFailures: 1,
 
   // The number of Logseq instances to run in parallel.

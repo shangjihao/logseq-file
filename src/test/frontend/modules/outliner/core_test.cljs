@@ -138,10 +138,10 @@
       {:graph test-db}
       (outliner-core/move-blocks! [(get-block 3)] (get-block 14) true))
     (is (= [6 9] (get-children 2)))
-    (is (= [13 14 3 15] (get-children 12))))
+    (is (= [13 14 3 15] (get-children 12)))))
 
-  (deftest test-move-block-as-first-child
-    (testing "
+(deftest test-move-block-as-first-child
+  (testing "
   Move 3 as first child of 12.
 
   [1 [[2 [[6 [[7 [[8]]]]]
@@ -154,12 +154,12 @@
            [15]]]
       [16 [[17]]]]]
    "
-      (transact-tree! tree)
-      (outliner-tx/transact!
-        {:graph test-db}
-        (outliner-core/move-blocks! [(get-block 3)] (get-block 12) false))
-      (is (= [6 9] (get-children 2)))
-      (is (= [3 13 14 15] (get-children 12))))))
+    (transact-tree! tree)
+    (outliner-tx/transact!
+      {:graph test-db}
+      (outliner-core/move-blocks! [(get-block 3)] (get-block 12) false))
+    (is (= [6 9] (get-children 2)))
+    (is (= [3 13 14 15] (get-children 12)))))
 
 (deftest test-indent-blocks
   (testing "

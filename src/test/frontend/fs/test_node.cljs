@@ -5,6 +5,7 @@
             [promesa.core :as p]))
 
 ;; Most protocol fns are not defined. Define them as needed for tests
+#_{:clj-kondo/ignore [:missing-protocol-method]}
 (defrecord NodeTestfs
            []
   protocol/Fs

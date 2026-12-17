@@ -14,9 +14,9 @@
     (when content
       (editor-handler/restore-cursor-pos! id content))
 
-    ;; Here we delay this listener, otherwise the click to edit event will trigger a outside click event,
+    ;; Here we delay this listener to the next macrotask, otherwise the click to edit event will trigger an outside click event,
     ;; which will hide the editor so no way for editing.
-    (js/setTimeout #(keyboards-handler/esc-save! state) 100)
+    (js/setTimeout #(keyboards-handler/esc-save! state) 0)
 
     ;; try to close all opened dropdown menu
     (when-let [close-fns (vals (sub :modal/dropdowns))]

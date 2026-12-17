@@ -8,7 +8,6 @@
             ["react-transition-group" :refer [CSSTransition TransitionGroup]]
             [cljs-bean.core :as bean]
             [clojure.string :as string]
-            [datascript.core :as d]
             [electron.ipc :as ipc]
             [frontend.components.svg :as svg]
             [frontend.config :as config]
@@ -42,7 +41,29 @@
 
 (defonce transition-group (r/adapt-class TransitionGroup))
 (defonce css-transition (r/adapt-class CSSTransition))
-(defonce textarea (r/adapt-class (gobj/get TextareaAutosize "default")))
+(defonce textarea-autosize (r/adapt-class (gobj/get TextareaAutosize "default")))
+
+(defonce ^:private field-sizing-supported?
+  (boolean
+   (and (exists? js/CSS)
+        (fn? (.-supports js/CSS))
+        (.supports js/CSS "field-sizing" "content"))))
+
+(defn textarea
+  "A textarea whose height follows its content. Where the browser supports the
+   CSS `field-sizing: content` (Chromium 123+, Safari 26.2+, Firefox 152+) this
+   is a plain textarea and no JavaScript measures it on any keystroke; `:minRows`
+   becomes a `min-height` in line-height units. Elsewhere it falls back to
+   react-textarea-autosize."
+  [{:keys [minRows] :as opts} & children]
+  (if field-sizing-supported?
+    (let [opts (-> opts
+                   (dissoc :minRows :maxRows :cacheMeasurements :onHeightChange)
+                   (update :style assoc
+                           :field-sizing "content"
+                           :min-height (str (or minRows 1) "lh")))]
+      (into [:textarea opts] children))
+    (apply textarea-autosize opts children)))
 (def resize-provider (r/adapt-class (gobj/get Resize "ResizeProvider")))
 (def resize-consumer (r/adapt-class (gobj/get Resize "ResizeConsumer")))
 (def Tippy (r/adapt-class (gobj/get react-tippy "Tooltip")))
@@ -291,8 +312,6 @@
                :on-click (fn []
                            (notification/clear! uid))
                :icon "x"})]]]]]])))
-
-(declare button)
 
 (rum/defc notification-clear-all
   []
@@ -1135,12 +1154,6 @@
             :style (merge {:width size :height size} style)}
       (dissoc opts :style :class))]))
 
-(rum/defc type-icon
-  [{:keys [name class title extension?]}]
-  [:.type-icon {:class class
-                :title title}
-   (icon name {:extension? extension?})])
-
 (rum/defc with-shortcut < rum/reactive
   < {:key-fn (fn [key pos] (str "shortcut-" key pos))}
   [shortcut-key position content]
@@ -1217,24 +1230,6 @@
                                                      (set-visible! in-view?))))})
          ref (.-ref inViewState)]
      (lazy-visible-inner visible? content-fn ref))))
-
-(rum/defc portal
-  ([children]
-   (portal children {:attach-to (fn [] js/document.body)
-                     :prepend? false}))
-  ([children {:keys [attach-to prepend?]}]
-   (let [[portal-anchor set-portal-anchor] (rum/use-state nil)]
-     (rum/use-effect!
-      (fn []
-        (let [div (js/document.createElement "div")
-              attached (or (if (fn? attach-to) (attach-to) attach-to) js/document.body)]
-          (.setAttribute div "data-logseq-portal" (str (d/squuid)))
-          (if prepend? (.prepend attached div) (.append attached div))
-          (set-portal-anchor div)
-          #(.remove div)))
-      [])
-     (when portal-anchor
-       (rum/portal (rum/fragment children) portal-anchor)))))
 
 (rum/defc menu-heading
   ([add-heading-fn auto-heading-fn rm-heading-fn]

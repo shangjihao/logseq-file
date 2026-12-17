@@ -74,6 +74,7 @@
         (p/do! (js/window.pfs.mkdir (first remains))
                (p/recur (rest remains)))))))
 
+#_{:clj-kondo/ignore [:missing-protocol-method]}
 (defrecord MemoryFs []
   protocol/Fs
   (mkdir! [_this dir]

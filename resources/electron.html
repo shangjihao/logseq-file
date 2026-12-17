@@ -33,9 +33,6 @@
 <div id="root"></div>
 <script>window.__LSP__HOST__ = true</script>
 <script>window.user = null</script>
-<script>
- window.EXCALIDRAW_ASSET_PATH = "./js/";
-</script>
 <script src="./js/magic_portal.js"></script>
 <script>let worker = new Worker('./js/worker.js')
 const portal = new MagicPortal(worker);
@@ -50,7 +47,7 @@ const portal = new MagicPortal(worker);
 </script>
 <script defer src="./js/highlight.min.js"></script>
 <script defer src="./js/interact.min.js"></script>
-<script defer src="./js/marked.min.js"></script>
+<script defer src="./js/marked.umd.js"></script>
 <script defer type="module" src="./js/pdfjs/pdf.mjs"></script>
 <script defer type="module" src="./js/pdf_viewer3.mjs"></script>
 <script defer src="./js/html2canvas.min.js"></script>
@@ -63,7 +60,5 @@ const portal = new MagicPortal(worker);
 <script defer src="./js/tabler.min.js"></script>
 <script defer src="./js/tabler.ext.js"></script>
 <script defer src="./js/code-editor.js"></script>
-<script defer src="./js/excalidraw.js"></script>
-<script defer src="./js/tldraw.js"></script>
 </body>
 </html>

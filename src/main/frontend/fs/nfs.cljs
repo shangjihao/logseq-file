@@ -161,6 +161,7 @@
                           :file/file   file
                           :file/handle (.-handle file)})))))))
 
+#_{:clj-kondo/ignore [:missing-protocol-method]}
 (defrecord ^:large-vars/cleanup-todo Nfs []
   protocol/Fs
   (mkdir! [_this dir]

@@ -87,10 +87,6 @@
 ;; ============
 
 (def app-name "logseq")
-(def website
-  (if dev?
-    "http://localhost:3000"
-    (util/format "https://%s.com" app-name)))
 
 (def asset-domain (util/format "https://asset.%s.com"
                                app-name))

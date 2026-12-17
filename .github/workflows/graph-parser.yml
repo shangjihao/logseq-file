@@ -26,7 +26,7 @@ defaults:
 env:
   CLOJURE_VERSION: '1.11.1.1413'
   # This is the same as 1.8.
-  JAVA_VERSION: '11'
+  JAVA_VERSION: '21'
   # This is the latest node version we can run.
   NODE_VERSION: '22'
   BABASHKA_VERSION: '1.0.168'
@@ -39,12 +39,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'yarn'
-          cache-dependency-path: deps/graph-parser/yarn.lock
+          cache: 'pnpm'
+          cache-dependency-path: deps/graph-parser/pnpm-lock.yaml
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -72,14 +75,14 @@ jobs:
         if: steps.clojure-deps.outputs.cache-hit != 'true'
         run: clojure -A:test -P
 
-      - name: Fetch yarn deps
-        run: yarn install --frozen-lockfile
+      - name: Fetch pnpm deps
+        run: pnpm install --frozen-lockfile --ignore-workspace
 
       - name: Run ClojureScript tests
         run: clojure -M:test
 
       - name: Run nbb-logseq tests
-        run: yarn test
+        run: pnpm test
 
       # In this job because it depends on an npm package
       - name: Load namespaces into nbb-logseq
