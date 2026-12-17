@@ -296,11 +296,6 @@
     (when shortcut
       [:span.ml-1 (ui/render-keyboard-shortcut (ui/keyboard-shortcut-from-config shortcut))])]])
 
-(defn close-sidebar-on-mobile!
-  []
-  (and (util/sm-breakpoint?)
-       (state/toggle-left-sidebar!)))
-
 (rum/defc ^:large-vars/cleanup-todo sidebar-nav
   [route-match close-modal-fn left-sidebar-open? srs-open?
    *closing? close-signal touching-x-offset]

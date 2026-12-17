@@ -24,6 +24,7 @@ async function setUpBlocks(page, block) {
 test('backspace at the beginning of a refed block #9406', async ({ page, block }) => {
   await setUpBlocks(page, block)
   await editNthBlock(page, 1)
+  await expect(page.locator('textarea >> nth=0')).toHaveText("b")
   await moveCursorToBeginning(page)
   await page.keyboard.press('Backspace')
   await expect(page.locator('textarea >> nth=0')).toHaveText("ab")

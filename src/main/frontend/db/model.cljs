@@ -1678,23 +1678,3 @@ independent of format as format specific heading characters are stripped"
   [page-name]
   (when-let [entity (db-utils/entity [:block/name (util/page-name-sanity-lc page-name)])]
     (some? (parse-uuid page-name))))
-
-(defn get-all-whiteboards
-  [repo]
-  (d/q
-    '[:find [(pull ?page [:block/name
-                          :block/original-name
-                          :block/created-at
-                          :block/updated-at]) ...]
-      :where
-      [?page :block/name]
-      [?page :block/type "whiteboard"]]
-    (conn/get-db repo)))
-
-(defn get-whiteboard-id-nonces
-  [repo page-name]
-  (->> (get-page-blocks-no-cache repo page-name {:keys [:block/uuid :block/properties]})
-       (filter #(:logseq.tldraw.shape (:block/properties %)))
-       (map (fn [{:block/keys [uuid properties]}]
-              {:id (str uuid)
-               :nonce (get-in properties [:logseq.tldraw.shape :nonce])}))))
