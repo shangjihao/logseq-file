@@ -15,6 +15,7 @@ pom.xml.asc
 
 node_modules/
 static/**
+!static/.npmrc
 !static/pnpm-lock.yaml
 !static/pnpm-workspace.yaml
 tmp

@@ -2,6 +2,9 @@ const path = require('path')
 const fs = require('fs')
 
 module.exports = {
+  rebuildConfig: {
+    projectRootPath: __dirname,
+  },
   packagerConfig: {
     name: 'Logseq-OG',
     icon: './icons/logseq_big_sur.icns',
