@@ -100,7 +100,6 @@
  :left-side-bar/journals "Journalen"
  :left-side-bar/nav-favorites "Favorieten"
  :left-side-bar/nav-recent-pages "Recent"
- :left-side-bar/new-page "Nieuwe pagina"
 
  :linked-references/filter-search "Zoeken in gelinkte pagina's"
 
