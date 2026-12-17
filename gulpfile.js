@@ -39,11 +39,11 @@ const css = {
 
 const common = {
   clean () {
-    return del(['./static/**/*', '!./static/pnpm-lock.yaml', '!./static/pnpm-workspace.yaml', '!./static/node_modules'])
+    return del(['./static/**/*', '!./static/.npmrc', '!./static/pnpm-lock.yaml', '!./static/pnpm-workspace.yaml', '!./static/node_modules'])
   },
 
   syncResourceFile () {
-    return gulp.src(resourceFilePath).pipe(gulp.dest(outputPath))
+    return gulp.src([resourceFilePath, path.join(resourcesPath, '.npmrc')]).pipe(gulp.dest(outputPath))
   },
 
   // NOTE: All assets from node_modules are copied to the output directory
@@ -57,7 +57,7 @@ const common = {
         'node_modules/photoswipe/dist/umd/*.js',
         'node_modules/reveal.js/dist/reveal.js',
         'node_modules/shepherd.js/dist/js/shepherd.min.js',
-        'node_modules/marked/marked.min.js',
+        'node_modules/marked/lib/marked.umd.js',
         'node_modules/@highlightjs/cdn-assets/highlight.min.js',
         'node_modules/@isomorphic-git/lightning-fs/dist/lightning-fs.min.js',
         'packages/amplify/dist/amplify.js'
@@ -150,7 +150,7 @@ const common = {
   }
 }
 
-exports.electron = () => {
+exports.electron = async () => {
   if (!fs.existsSync(path.join(outputPath, 'node_modules'))) {
     cp.execSync('pnpm install --ignore-workspace', {
       cwd: outputPath,

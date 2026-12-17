@@ -4,7 +4,7 @@
 #       build-docker.yml and change the release channel from :latest to :testing
 
 # Builder image
-FROM clojure:temurin-11-tools-deps-1.11.1.1208-bullseye-slim as builder
+FROM clojure:temurin-21-tools-deps-bookworm-slim as builder
 
 ARG DEBIAN_FRONTEND=noninteractive
 

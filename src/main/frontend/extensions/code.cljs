@@ -138,7 +138,6 @@
             [goog.dom :as gdom]
             [goog.object :as gobj]
             [frontend.schema.handler.common-config :refer [Config-edn]]
-            [malli.util :as mu]
             [malli.core :as m]
             [rum.core :as rum]))
 
@@ -323,9 +322,8 @@
                                                 "false" nil)
 
                                          :enum
-                                         (let [{:keys [children]} (mu/to-map-syntax schema)]
-                                           (doseq [child children]
-                                             (swap! result assoc (str child) nil)))
+                                         (doseq [child (m/children schema)]
+                                           (swap! result assoc (str child) nil))
 
                                          nil))
                                      nil)))
