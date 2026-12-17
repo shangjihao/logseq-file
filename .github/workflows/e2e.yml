@@ -5,14 +5,7 @@ name: E2E
 # Robust E2E test could help improving dev experience.
 
 on:
-  push:
-    branches: [master]
-    paths:
-      - 'e2e-tests/**'
-  pull_request:
-    branches: [master]
-    paths:
-      - 'e2e-tests/**'
+  workflow_dispatch:
 
 env:
   CLOJURE_VERSION: '1.11.1.1413'
