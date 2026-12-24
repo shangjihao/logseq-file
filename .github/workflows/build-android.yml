@@ -13,9 +13,10 @@ on:
           - beta
           - nightly
           - non-release
+          - release
         default: "non-release"
       git-ref:
-        description: "Build from Git Ref(master)"
+        description: "Build from Git Ref (master)"
         required: true
         default: "master"
       enable-file-sync-production:
@@ -28,63 +29,65 @@ on:
       build-target:
         type: string
         required: true
+      git-ref:
+        type: string
+        required: false
+        default: "master"
       enable-file-sync-production:
         description: 'File sync production mode'
         type: boolean
+        required: false
+        default: true
     secrets:
       ANDROID_KEYSTORE:
         required: true
       ANDROID_KEYSTORE_PASSWORD:
         required: true
       SENTRY_AUTH_TOKEN:
-        required: true
+        required: false
 
-env:
-  CLOJURE_VERSION: '1.11.1.1413'
-  NODE_VERSION: '22'
-  JAVA_VERSION: '21'
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.build-target || github.event.inputs.build-target || 'default' }}-${{ inputs.git-ref || github.event.inputs.git-ref || github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build-apk:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - name: Check out Git repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.inputs.git-ref }}
+          ref: ${{ inputs.git-ref || github.event.inputs.git-ref }}
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Install Node.js
-        uses: actions/setup-node@v4
+      - name: Set up Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'pnpm'
+          cache-dependency-path: pnpm-lock.yaml
 
-      - name: Setup Java JDK
-        uses: actions/setup-java@v4
+      - name: Set up Clojure environment
+        uses: ./.github/actions/setup-clojure-env
         with:
-          distribution: 'zulu'
-          java-version: ${{ env.JAVA_VERSION }}
+          cache-prefix: release-android
+          deps-file: deps.edn
 
-      - name: Cache clojure deps
-        uses: actions/cache@v4
+      - name: Cache Gradle packages
+        uses: actions/cache@v6
         with:
           path: |
-            ~/.m2/repository
-            ~/.gitlibs
-          key: ${{ runner.os }}-clojure-lib-${{ hashFiles('**/deps.edn') }}
-
-      - name: Setup clojure
-        uses: DeLaGuardo/setup-clojure@10.1
-        with:
-          cli: ${{ env.CLOJURE_VERSION }}
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
 
       - name: Install canvas build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
+          sudo apt-get install -y --no-install-recommends \
             libcairo2-dev \
             libpango1.0-dev \
             libjpeg-dev \
@@ -97,36 +100,49 @@ jobs:
         id: ref
         run: |
           pkgver=$(node ./scripts/get-pkg-version.js "${{ inputs.build-target || github.event.inputs.build-target }}")
-          echo "version=$pkgver" >> $GITHUB_OUTPUT
+          echo "version=$pkgver" >> "$GITHUB_OUTPUT"
 
       - name: Update Nightly APP Version
-        if: ${{ inputs.build-target == '' || inputs.build-target == 'nightly' || github.event.inputs.build-target == 'nightly' }}
+        if: inputs.build-target == '' || inputs.build-target == 'nightly' || github.event.inputs.build-target == 'nightly'
+        env:
+          APP_VERSION: ${{ steps.ref.outputs.version }}
         run: |
-          sed -i 's/defonce version ".*"/defonce version "${{ steps.ref.outputs.version }}"/g' src/main/frontend/version.cljs
-          sed -i 's/versionName ".*"/versionName "${{ steps.ref.outputs.version }}"/g' android/app/build.gradle
+          node -e '
+            const fs = require("fs");
+            const v = process.env.APP_VERSION;
+            const replace = (file, re, to) => fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(re, to));
+            replace("src/main/frontend/version.cljs", /defonce version ".*"/g, `defonce version "${v}"`);
+            replace("android/app/build.gradle", /versionName ".*"/g, `versionName "${v}"`);
+          '
 
       - name: Set Build Environment Variables
         run: |
-          echo "ENABLE_FILE_SYNC_PRODUCTION=${{ inputs.enable-file-sync-production || github.event.inputs.enable-file-sync-production || inputs.build-target == '' }}" >> $GITHUB_ENV
+          echo "ENABLE_FILE_SYNC_PRODUCTION=${{ inputs.enable-file-sync-production || github.event.inputs.enable-file-sync-production || inputs.build-target == '' }}" >> "$GITHUB_ENV"
 
       - name: Compile CLJS - app variant
         run: pnpm install --frozen-lockfile && pnpm release-app
         env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: true
           LOGSEQ_SENTRY_DSN: ${{ secrets.LOGSEQ_SENTRY_DSN }}
           LOGSEQ_POSTHOG_TOKEN: ${{ secrets.LOGSEQ_POSTHOG_TOKEN }}
 
-      - name: Upload Sentry Sourcemaps (beta only)
-        if: ${{ github.repository == 'logseq/og' && (inputs.build-target == 'beta' || github.event.inputs.build-target == 'beta') }}
-        run: |
-          curl -sL https://sentry.io/get-cli/ | SENTRY_CLI_VERSION=2.58.4 bash
-          release_name="logseq-android@${{ steps.ref.outputs.version }}"
-          sentry-cli releases new "${release_name}"
-          sentry-cli releases files "${release_name}" upload-sourcemaps --ext map --ext js ./static/js --url-prefix '~/static/js'
-          sentry-cli releases finalize "${release_name}"
+      - name: Upload Sentry Sourcemaps (beta only, when token configured)
+        if: inputs.build-target == 'beta' || github.event.inputs.build-target == 'beta'
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: logseq
           SENTRY_PROJECT: logseq
+          APP_VERSION: ${{ steps.ref.outputs.version }}
+        run: |
+          if [ -z "$SENTRY_AUTH_TOKEN" ]; then
+            echo "Skipping Sentry sourcemap upload: SENTRY_AUTH_TOKEN is not set."
+            exit 0
+          fi
+          curl -sL https://sentry.io/get-cli/ | SENTRY_CLI_VERSION=2.58.4 bash
+          release_name="logseq-android@${APP_VERSION}"
+          sentry-cli releases new "${release_name}"
+          sentry-cli releases files "${release_name}" upload-sourcemaps --ext map --ext js ./static/js --url-prefix '~/static/js'
+          sentry-cli releases finalize "${release_name}"
 
       - name: Prepare public Directory
         run: |
@@ -140,10 +156,8 @@ jobs:
       - name: Sync public to Android Project
         run: npx cap sync android
 
-      # Google stopped serving the obsolete `tools` package; the action default
-      # (`tools platform-tools`) now fails with "Failed to find package 'tools'".
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3.2.2
+        uses: android-actions/setup-android@v4
         with:
           packages: platform-tools
 
@@ -156,21 +170,25 @@ jobs:
           LOGSEQ_SENTRY_DSN: ${{ secrets.LOGSEQ_SENTRY_DSN }}
 
       - name: Sign Android APK
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          echo ${{ secrets.ANDROID_KEYSTORE }} | base64 -d > keystore.jks
-          $ANDROID_SDK_ROOT/build-tools/34.0.0/apksigner sign \
-            --ks keystore.jks --ks-pass "pass:${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" \
+          printf '%s' "$ANDROID_KEYSTORE" | base64 -d > keystore.jks
+          "$ANDROID_SDK_ROOT/build-tools/34.0.0/apksigner" sign \
+            --ks keystore.jks --ks-pass "env:ANDROID_KEYSTORE_PASSWORD" \
             --in app/build/outputs/apk/release/app-release-unsigned.apk \
             --out app-signed.apk
-        working-directory: android
 
       - name: Rename Apk
         run: |
-          mkdir builds
-          mv android/app-signed.apk ./builds/Logseq-OG-android-${{ steps.ref.outputs.version }}.apk
+          mkdir -p builds
+          mv android/app-signed.apk "./builds/Logseq-OG-android-${{ steps.ref.outputs.version }}.apk"
 
       - name: Upload Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: logseq-og-android-builds
           path: builds
+          retention-days: 1

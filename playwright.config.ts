@@ -9,7 +9,7 @@ const config: PlaywrightTestConfig = {
   retries: process.env.CI ? 1 : 0,
 
   // The number of failures before stopping early.
-  maxFailures: 1,
+  maxFailures: 5,
 
   // The number of Logseq instances to run in parallel.
   // NOTE: must be 1 for now, otherwise tests will fail.

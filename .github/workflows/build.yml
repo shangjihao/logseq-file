@@ -4,81 +4,65 @@ on:
   push:
     branches: [master]
     paths-ignore:
-      - '*.md'
+      - '**/*.md'
   pull_request:
     branches: [master]
     paths-ignore:
-      - '*.md'
+      - '**/*.md'
 
-env:
-  CLOJURE_VERSION: '1.11.1.1413'
-  JAVA_VERSION: '21'
-  # This is the latest node version we can run.
-  NODE_VERSION: '22'
-  BABASHKA_VERSION: '1.0.168'
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 jobs:
   typos:
     name: Spell Check with Typos
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
-      - name: Checkout Actions Repository
-        uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v7
+
       - name: Check spelling with custom config file
-        uses: crate-ci/typos@v1.16.8
+        uses: crate-ci/typos@v1.53.0
         with:
           config: ./typos.toml
 
   test:
-    strategy:
-      matrix:
-        operating-system: [ubuntu-22.04]
-
-    runs-on: ${{ matrix.operating-system }}
-
+    name: Unit Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
+      - name: Set up Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'pnpm'
-          cache-dependency-path: |
-            pnpm-lock.yaml
-            static/pnpm-lock.yaml
+          cache-dependency-path: pnpm-lock.yaml
 
-      - name: Set up Java
-        uses: actions/setup-java@v4
+      - name: Set up Clojure environment
+        uses: ./.github/actions/setup-clojure-env
         with:
-          distribution: 'zulu'
-          java-version: ${{ env.JAVA_VERSION }}
+          cache-prefix: root-test
+          deps-file: deps.edn
+          prep-alias: test
 
-      - name: Set up Clojure
-        uses: DeLaGuardo/setup-clojure@10.1
+      - name: Shadow-cljs cache
+        uses: actions/cache@v6
         with:
-          cli: ${{ env.CLOJURE_VERSION }}
-
-      - name: Clojure cache
-        uses: actions/cache@v4
-        id: clojure-deps
-        with:
-          path: |
-            ~/.m2/repository
-            ~/.gitlibs
-          key: ${{ runner.os }}-clojure-deps-${{ hashFiles('deps.edn') }}
-          restore-keys: ${{ runner.os }}-clojure-deps-
-
-      - name: Fetch Clojure deps
-        if: steps.clojure-deps.outputs.cache-hit != 'true'
-        run: clojure -A:cljs -P
+          path: .shadow-cljs
+          key: ${{ runner.os }}-shadow-cljs-test-${{ hashFiles('deps.edn', 'shadow-cljs.edn', 'pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-shadow-cljs-test-
 
       - name: Fetch pnpm deps
         run: pnpm install --frozen-lockfile
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: true
 
       - name: Run ClojureScript tests
         run: |
@@ -89,23 +73,20 @@ jobs:
         run: pnpm test:electron-js
 
   lint:
-    runs-on: ubuntu-22.04
-
+    name: Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@ac593985615ec2ede58e132d2e21d2b1cbd6127c  #v3
+        uses: actions/checkout@v7
 
-      - name: Set up Java
-        uses: actions/setup-java@v4
+      - name: Set up Clojure and Babashka environment
+        uses: ./.github/actions/setup-clojure-env
         with:
-          distribution: 'zulu'
-          java-version: ${{ env.JAVA_VERSION }}
-
-      - name: Set up Clojure
-        uses: DeLaGuardo/setup-clojure@10.1
-        with:
-          cli: ${{ env.CLOJURE_VERSION }}
-          bb: ${{ env.BABASHKA_VERSION }}
+          babashka-version: '1.0.168'
+          cache-prefix: root-lint
+          deps-file: deps.edn
+          extra-cache-file: bb.edn
 
       - name: Run clj-kondo lint
         run: clojure -M:clj-kondo --parallel --lint src
@@ -122,111 +103,107 @@ jobs:
       - name: Lint invalid translation entries
         run: bb lang:validate-translations
 
-  e2e-test:
-    runs-on: ubuntu-22.04
-
+  e2e-build:
+    name: Build E2E Artifact
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
+      - name: Set up Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'pnpm'
-          cache-dependency-path: |
-            pnpm-lock.yaml
-            static/pnpm-lock.yaml
+          cache-dependency-path: pnpm-lock.yaml
 
-      - name: Set up Java
-        uses: actions/setup-java@v4
+      - name: Set up Clojure environment
+        uses: ./.github/actions/setup-clojure-env
         with:
-          distribution: 'zulu'
-          java-version: ${{ env.JAVA_VERSION }}
-
-      - name: Set up Clojure
-        uses: DeLaGuardo/setup-clojure@10.1
-        with:
-          cli: ${{ env.CLOJURE_VERSION }}
-
-      - name: Clojure cache
-        uses: actions/cache@v4
-        id: clojure-deps
-        with:
-          path: |
-            ~/.m2/repository
-            ~/.gitlibs
-          key: ${{ runner.os }}-clojure-deps-${{ hashFiles('deps.edn') }}
-          restore-keys: ${{ runner.os }}-clojure-deps-
-
-      - name: Fetch Clojure deps
-        if: steps.clojure-deps.outputs.cache-hit != 'true'
-        run: clojure -A:cljs -P
+          cache-prefix: root-e2e
+          deps-file: deps.edn
+          prep-alias: cljs
 
       - name: Shadow-cljs cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .shadow-cljs
-          # ensure update cache every time
-          key: ${{ runner.os }}-shadow-cljs-${{ github.sha }}
-          # will match most recent upload
+          key: ${{ runner.os }}-shadow-cljs-e2e-${{ hashFiles('deps.edn', 'shadow-cljs.edn', 'pnpm-lock.yaml') }}
           restore-keys: |
-            ${{ runner.os }}-shadow-cljs-
+            ${{ runner.os }}-shadow-cljs-e2e-
 
       - name: Fetch pnpm deps
         run: pnpm install --frozen-lockfile
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: true
 
-      # NOTE: require the app to be build in debug mode(compile instead of build).
+      # NOTE: require the app to be built in debug mode (compile instead of release).
       - name: Prepare E2E test build
+        run: pnpm gulp:build && clojure -M:cljs compile app publishing electron
+
+      # Include .shadow-cljs because dev-mode static/electron.js loads compiled chunks from it.
+      - name: Archive E2E build
+        run: tar czf e2e-build.tar.gz --exclude='static/node_modules' static .shadow-cljs
+
+      - name: Upload E2E build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-e2e-build
+          path: e2e-build.tar.gz
+          retention-days: 1
+
+  e2e-test:
+    name: E2E Test Shard ${{ matrix.shard }}/3
+    needs: [e2e-build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Download E2E build artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: ci-e2e-build
+
+      - name: Extract E2E build
+        run: tar xzf e2e-build.tar.gz
+
+      - name: Set up Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
+        with:
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            static/pnpm-lock.yaml
+
+      - name: Fetch pnpm deps for E2E test
         run: |
-          pnpm gulp:build && clojure -M:cljs compile app publishing electron
+          pnpm install --frozen-lockfile
           (cd static && pnpm install --ignore-workspace --frozen-lockfile && pnpm rebuild:all)
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: true
 
       # Exits with 0 if pnpm-lock.yaml is up to date or 1 if we forgot to update it
       - name: Ensure static pnpm-lock.yaml is up to date
         run: git diff --exit-code static/pnpm-lock.yaml
 
-      - name: Install Fluxbox
-        run: sudo apt-get update && sudo apt-get install -y fluxbox
+      - name: Set up virtual display
+        uses: ./.github/actions/setup-e2e-display
 
-      # Emulate a virtual framebuffer on machines with no display hardware
-      - name: Run XVFB
-        run: |
-          Xvfb :1 -noreset -screen 0 1024x768x24 >/dev/null 2>&1 &
-          for i in $(seq 1 50); do [ -S /tmp/.X11-unix/X1 ] && break; sleep 0.1; done
-
-      # Start a lightweight window manager to simulate window actions (maximize,restore etc)
-      - name: Start Fluxbox
-        run: |
-          DISPLAY=:1.0 fluxbox >/dev/null 2>&1 &
-          sleep 1
-          pgrep -x fluxbox >/dev/null
-
-      - name: Run Playwright test - 1/2
-        run: DISPLAY=:1.0 npx playwright test --reporter github --shard=1/2
+      - name: Run Playwright tests
+        run: DISPLAY=:1.0 npx playwright test --reporter github --shard=${{ matrix.shard }}/3
         env:
           LOGSEQ_CI: true
-          DEBUG: "pw:api"
-          RELEASE: true # skip dev only test
-
-      - name: Run Playwright test - 2/2
-        run: |
-          pgrep -x fluxbox >/dev/null || (DISPLAY=:1.0 fluxbox >/dev/null 2>&1 & sleep 1)
-          DISPLAY=:1.0 npx playwright test --reporter github --shard=2/2
-        env:
-          LOGSEQ_CI: true
-          DEBUG: "pw:api"
           RELEASE: true # skip dev only test
 
       - name: Save test artifacts
-        if: ${{ failure() }}
-        uses: actions/upload-artifact@v4
+        if: failure()
+        uses: actions/upload-artifact@v7
         with:
-          name: e2e-test-report
+          name: e2e-test-report-shard-${{ matrix.shard }}
           path: e2e-dump/*
-          retention-days: 1
+          if-no-files-found: ignore
+          retention-days: 3

@@ -1,127 +1,93 @@
 name: E2E
 
-# Running E2E test multiple times to confirm test stability.
-# E2E test could be randomly failed due to the batch update mechanism of React.
-# Robust E2E test could help improving dev experience.
+# Running E2E tests multiple times to confirm test stability.
+# E2E tests can occasionally flake due to React/DataScript async batch updates.
 
 on:
   workflow_dispatch:
 
-env:
-  CLOJURE_VERSION: '1.11.1.1413'
-  JAVA_VERSION: '21'
-  # This is the latest node version we can run.
-  NODE_VERSION: '22'
-  BABASHKA_VERSION: '1.0.168'
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   e2e-test-build:
     name: Build Test Artifact
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
+      - name: Set up Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'pnpm'
-          cache-dependency-path: |
-            pnpm-lock.yaml
-            static/pnpm-lock.yaml
+          cache-dependency-path: pnpm-lock.yaml
 
-      - name: Set up Java
-        uses: actions/setup-java@v4
+      - name: Set up Clojure environment
+        uses: ./.github/actions/setup-clojure-env
         with:
-          distribution: 'zulu'
-          java-version: ${{ env.JAVA_VERSION }}
-
-      - name: Set up Clojure
-        uses: DeLaGuardo/setup-clojure@10.1
-        with:
-          cli: ${{ env.CLOJURE_VERSION }}
-
-      - name: Clojure cache
-        uses: actions/cache@v4
-        id: clojure-deps
-        with:
-          path: |
-            ~/.m2/repository
-            ~/.gitlibs
-          key: ${{ runner.os }}-clojure-deps-${{ hashFiles('deps.edn') }}
-          restore-keys: ${{ runner.os }}-clojure-deps-
-
-      - name: Fetch Clojure deps
-        if: steps.clojure-deps.outputs.cache-hit != 'true'
-        run: clojure -A:cljs -P
+          cache-prefix: root-e2e-release
+          deps-file: deps.edn
+          prep-alias: cljs
 
       - name: Shadow-cljs cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .shadow-cljs
-          # ensure update cache every time
-          key: ${{ runner.os }}-shadow-cljs-${{ github.sha }}
-          # will match most recent upload
+          key: ${{ runner.os }}-shadow-cljs-e2e-release-${{ hashFiles('deps.edn', 'shadow-cljs.edn', 'pnpm-lock.yaml') }}
           restore-keys: |
-            ${{ runner.os }}-shadow-cljs-
+            ${{ runner.os }}-shadow-cljs-e2e-release-
 
       - name: Fetch pnpm deps
         run: pnpm install --frozen-lockfile
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: true
 
-      # NOTE: require the app to be build with DEV-RELEASE flag
+      # NOTE: require the app to be built with DEV-RELEASE flag
       - name: Prepare E2E test build
         run: |
           pnpm gulp:build && clojure -M:cljs release app electron --config-merge "{:closure-defines {frontend.config/DEV-RELEASE true}}" --debug
 
-      # NOTE: should include .shadow-cljs if in dev mode(compile)
+      # NOTE: should include .shadow-cljs if in dev mode (compile)
       - name: Create Archive for build
-        run: tar czf static.tar.gz static
+        run: tar czf static.tar.gz --exclude='static/node_modules' static
 
       - name: Upload Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: logseq-e2e-artifact
           path: static.tar.gz
           retention-days: 1
 
   e2e-test-run:
-    needs: [ e2e-test-build ]
+    needs: [e2e-test-build]
     name: Test Shard ${{ matrix.shard }} Repeat ${{ matrix.repeat }}
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     strategy:
+      fail-fast: false
       matrix:
         repeat: [1, 2]
         shard: [1, 2, 3]
-
     steps:
-      - name: Repeat message
-        run: echo ::info title=StartUp::E2E testing shard ${{ matrix.shard}}/3 repeat ${{ matrix.repeat }}
-
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Download test build artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: logseq-e2e-artifact
 
       - name: Extract test Artifact
         run: tar xzf static.tar.gz
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
+      - name: Set up Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'pnpm'
           cache-dependency-path: |
             pnpm-lock.yaml
             static/pnpm-lock.yaml
@@ -136,33 +102,20 @@ jobs:
       - name: Ensure static pnpm-lock.yaml is up to date
         run: git diff --exit-code static/pnpm-lock.yaml
 
-      - name: Install Fluxbox
-        run: sudo apt-get update && sudo apt-get install -y fluxbox
-
-      # Emulate a virtual framebuffer on machines with no display hardware
-      - name: Run XVFB
-        run: |
-          Xvfb :1 -noreset -screen 0 1024x768x24 >/dev/null 2>&1 &
-          for i in $(seq 1 50); do [ -S /tmp/.X11-unix/X1 ] && break; sleep 0.1; done
-
-      # Start a lightweight window manager to simulate window actions (maximize,restore etc)
-      - name: Start Fluxbox
-        run: |
-          DISPLAY=:1.0 fluxbox >/dev/null 2>&1 &
-          sleep 1
-          pgrep -x fluxbox >/dev/null
+      - name: Set up virtual display
+        uses: ./.github/actions/setup-e2e-display
 
       - name: Run Playwright test
         run: DISPLAY=:1.0 npx playwright test --reporter github --shard=${{ matrix.shard }}/3
         env:
           LOGSEQ_CI: true
-          DEBUG: "pw:api"
           RELEASE: true # skip dev only test
 
       - name: Save e2e artifacts
-        if: ${{ failure() }}
-        uses: actions/upload-artifact@v4
+        if: failure()
+        uses: actions/upload-artifact@v7
         with:
-          name: e2e-repeat-report-${{ matrix.shard}}-${{ matrix.repeat }}
+          name: e2e-repeat-report-${{ matrix.shard }}-${{ matrix.repeat }}
           path: e2e-dump/*
-          retention-days: 1
+          if-no-files-found: ignore
+          retention-days: 3
