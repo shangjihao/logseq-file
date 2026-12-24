@@ -44,12 +44,28 @@ on:
         type: boolean
         required: true
         default: true
+      platforms:
+        description: 'Desktop platforms to build'
+        type: choice
+        required: true
+        options:
+          - all
+          - macos-arm64
+          - macos
+          - linux
+          - windows
+        default: "all"
+      run-e2e:
+        description: 'Run E2E tests before releasing'
+        type: boolean
+        required: true
+        default: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.inputs.build-target || 'schedule' }}-${{ github.event.inputs.git-ref || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.inputs.build-target || 'schedule' }}-${{ github.event.inputs.platforms || 'all' }}-${{ github.event.inputs.git-ref || github.ref }}
   cancel-in-progress: false
 
 env:
@@ -59,6 +75,8 @@ jobs:
   compile-cljs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    outputs:
+      version: ${{ steps.ref.outputs.version }}
     steps:
       - name: Check out Git repository
         uses: actions/checkout@v7
@@ -163,6 +181,7 @@ jobs:
 
   e2e-test:
     name: E2E Test Shard ${{ matrix.shard }}/3
+    if: github.event_name == 'schedule' || github.event.inputs.run-e2e == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -217,6 +236,7 @@ jobs:
 
   build-linux-x64:
     # Keep ubuntu-22.04 so Linux release binaries stay compatible with glibc 2.35+ distros.
+    if: github.event_name == 'schedule' || github.event.inputs.platforms == 'all' || github.event.inputs.platforms == 'linux'
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     needs: [compile-cljs]
@@ -263,6 +283,7 @@ jobs:
 
   build-linux-arm64:
     # Keep ubuntu-22.04 so Linux release binaries stay compatible with glibc 2.35+ distros.
+    if: github.event_name == 'schedule' || github.event.inputs.platforms == 'all' || github.event.inputs.platforms == 'linux'
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     needs: [compile-cljs]
@@ -322,6 +343,7 @@ jobs:
           retention-days: 1
 
   build-windows:
+    if: github.event_name == 'schedule' || github.event.inputs.platforms == 'all' || github.event.inputs.platforms == 'windows'
     runs-on: windows-latest
     timeout-minutes: 35
     needs: [compile-cljs]
@@ -430,6 +452,7 @@ jobs:
           retention-days: 1
 
   build-macos-x64:
+    if: github.event_name == 'schedule' || github.event.inputs.platforms == 'all' || github.event.inputs.platforms == 'macos'
     needs: [compile-cljs]
     runs-on: macos-15-intel
     timeout-minutes: 35
@@ -497,6 +520,7 @@ jobs:
           retention-days: 1
 
   build-macos-arm64:
+    if: github.event_name == 'schedule' || github.event.inputs.platforms == 'all' || github.event.inputs.platforms == 'macos' || github.event.inputs.platforms == 'macos-arm64'
     needs: [compile-cljs]
     runs-on: macos-15
     timeout-minutes: 35
@@ -583,15 +607,25 @@ jobs:
   nightly-release:
     if: >-
       always() &&
+      !cancelled() &&
       (github.event_name == 'schedule' || github.event.inputs.build-target == 'nightly') &&
-      needs.build-macos-x64.result == 'success' &&
-      needs.build-macos-arm64.result == 'success' &&
-      needs.build-linux-x64.result == 'success' &&
-      needs.build-linux-arm64.result == 'success' &&
-      needs.build-windows.result == 'success' &&
-      needs.e2e-test.result == 'success' &&
-      (needs.build-android.result == 'success' || needs.build-android.result == 'skipped')
-    needs: [build-macos-x64, build-macos-arm64, build-linux-x64, build-linux-arm64, build-windows, build-android, e2e-test]
+      needs.compile-cljs.result == 'success' &&
+      (needs.build-macos-x64.result == 'success' || needs.build-macos-x64.result == 'skipped') &&
+      (needs.build-macos-arm64.result == 'success' || needs.build-macos-arm64.result == 'skipped') &&
+      (needs.build-linux-x64.result == 'success' || needs.build-linux-x64.result == 'skipped') &&
+      (needs.build-linux-arm64.result == 'success' || needs.build-linux-arm64.result == 'skipped') &&
+      (needs.build-windows.result == 'success' || needs.build-windows.result == 'skipped') &&
+      (needs.build-android.result == 'success' || needs.build-android.result == 'skipped') &&
+      (needs.e2e-test.result == 'success' || needs.e2e-test.result == 'skipped') &&
+      (
+        needs.build-macos-x64.result == 'success' ||
+        needs.build-macos-arm64.result == 'success' ||
+        needs.build-linux-x64.result == 'success' ||
+        needs.build-linux-arm64.result == 'success' ||
+        needs.build-windows.result == 'success' ||
+        needs.build-android.result == 'success'
+      )
+    needs: [compile-cljs, build-macos-x64, build-macos-arm64, build-linux-x64, build-linux-arm64, build-windows, build-android, e2e-test]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -599,30 +633,35 @@ jobs:
     steps:
       - name: Download macOS x64 Artifacts
         uses: actions/download-artifact@v8
+        if: needs.build-macos-x64.result == 'success'
         with:
           name: logseq-og-darwin-x64-builds
           path: ./
 
       - name: Download macOS arm64 Artifacts
         uses: actions/download-artifact@v8
+        if: needs.build-macos-arm64.result == 'success'
         with:
           name: logseq-og-darwin-arm64-builds
           path: ./
 
       - name: Download Linux x64 Artifacts
         uses: actions/download-artifact@v8
+        if: needs.build-linux-x64.result == 'success'
         with:
           name: logseq-og-linux-x64-builds
           path: ./
 
       - name: Download Linux arm64 Artifacts
         uses: actions/download-artifact@v8
+        if: needs.build-linux-arm64.result == 'success'
         with:
           name: logseq-og-linux-arm64-builds
           path: ./
 
       - name: Download Windows Artifacts
         uses: actions/download-artifact@v8
+        if: needs.build-windows.result == 'success'
         with:
           name: logseq-og-win64-builds
           path: ./
@@ -635,13 +674,15 @@ jobs:
           path: ./
 
       - name: Generate SHA256 checksums
+        shell: bash
         run: |
-          sha256sum *-darwin-* > SHA256SUMS.txt
-          sha256sum *-win-* >> SHA256SUMS.txt
-          sha256sum *-linux-* >> SHA256SUMS.txt
-          if ls *.apk 1>/dev/null 2>&1; then
-            sha256sum *.apk >> SHA256SUMS.txt
+          shopt -s nullglob
+          files=(*-darwin-* *-win-* *-linux-* *.apk)
+          if (( ${#files[@]} == 0 )); then
+            echo "::error title=CheckFail::No release artifacts found to checksum"
+            exit 1
           fi
+          sha256sum "${files[@]}" > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: List files
@@ -671,16 +712,26 @@ jobs:
   release:
     if: >-
       always() &&
+      !cancelled() &&
       github.event_name == 'workflow_dispatch' &&
       (github.event.inputs.build-target == 'beta' || github.event.inputs.build-target == 'release') &&
-      needs.build-macos-x64.result == 'success' &&
-      needs.build-macos-arm64.result == 'success' &&
-      needs.build-linux-x64.result == 'success' &&
-      needs.build-linux-arm64.result == 'success' &&
-      needs.build-windows.result == 'success' &&
-      needs.e2e-test.result == 'success' &&
-      (needs.build-android.result == 'success' || needs.build-android.result == 'skipped')
-    needs: [build-macos-x64, build-macos-arm64, build-linux-x64, build-linux-arm64, build-windows, build-android, e2e-test]
+      needs.compile-cljs.result == 'success' &&
+      (needs.build-macos-x64.result == 'success' || needs.build-macos-x64.result == 'skipped') &&
+      (needs.build-macos-arm64.result == 'success' || needs.build-macos-arm64.result == 'skipped') &&
+      (needs.build-linux-x64.result == 'success' || needs.build-linux-x64.result == 'skipped') &&
+      (needs.build-linux-arm64.result == 'success' || needs.build-linux-arm64.result == 'skipped') &&
+      (needs.build-windows.result == 'success' || needs.build-windows.result == 'skipped') &&
+      (needs.build-android.result == 'success' || needs.build-android.result == 'skipped') &&
+      (needs.e2e-test.result == 'success' || needs.e2e-test.result == 'skipped') &&
+      (
+        needs.build-macos-x64.result == 'success' ||
+        needs.build-macos-arm64.result == 'success' ||
+        needs.build-linux-x64.result == 'success' ||
+        needs.build-linux-arm64.result == 'success' ||
+        needs.build-windows.result == 'success' ||
+        needs.build-android.result == 'success'
+      )
+    needs: [compile-cljs, build-macos-x64, build-macos-arm64, build-linux-x64, build-linux-arm64, build-windows, build-android, e2e-test]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -688,30 +739,35 @@ jobs:
     steps:
       - name: Download macOS x64 Artifacts
         uses: actions/download-artifact@v8
+        if: needs.build-macos-x64.result == 'success'
         with:
           name: logseq-og-darwin-x64-builds
           path: ./
 
       - name: Download macOS arm64 Artifacts
         uses: actions/download-artifact@v8
+        if: needs.build-macos-arm64.result == 'success'
         with:
           name: logseq-og-darwin-arm64-builds
           path: ./
 
       - name: Download Linux x64 Artifacts
         uses: actions/download-artifact@v8
+        if: needs.build-linux-x64.result == 'success'
         with:
           name: logseq-og-linux-x64-builds
           path: ./
 
       - name: Download Linux arm64 Artifacts
         uses: actions/download-artifact@v8
+        if: needs.build-linux-arm64.result == 'success'
         with:
           name: logseq-og-linux-arm64-builds
           path: ./
 
       - name: Download Windows Artifacts
         uses: actions/download-artifact@v8
+        if: needs.build-windows.result == 'success'
         with:
           name: logseq-og-win64-builds
           path: ./
@@ -728,21 +784,32 @@ jobs:
 
       - name: Retrieve tag version
         id: ref
-        run: echo "version=$(cat VERSION)" >> "$GITHUB_OUTPUT"
+        env:
+          APP_VERSION: ${{ needs.compile-cljs.outputs.version }}
+        run: |
+          printf '%s\n' "$APP_VERSION" > ./VERSION
+          echo "version=$APP_VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Fix .nupkg name in RELEASES file
+        if: needs.build-windows.result == 'success'
         run: |
-          sed -i "s/Logseq.*.nupkg/Logseq-OG-win-x64-${{ steps.ref.outputs.version }}-full.nupkg/g" RELEASES
+          if [ -f RELEASES ]; then
+            sed -i "s/Logseq.*.nupkg/Logseq-OG-win-x64-${{ steps.ref.outputs.version }}-full.nupkg/g" RELEASES
+          fi
 
       - name: Generate SHA256 checksums
+        shell: bash
         run: |
-          sha256sum *-darwin-* > SHA256SUMS.txt
-          sha256sum *-win-* >> SHA256SUMS.txt
-          sha256sum *-linux-* >> SHA256SUMS.txt
-          if ls *.apk 1>/dev/null 2>&1; then
-            sha256sum *.apk >> SHA256SUMS.txt
+          shopt -s nullglob
+          files=(*-darwin-* *-win-* *-linux-* *.apk)
+          if [ -f RELEASES ]; then
+            files+=(RELEASES)
           fi
-          sha256sum RELEASES >> SHA256SUMS.txt
+          if (( ${#files[@]} == 0 )); then
+            echo "::error title=CheckFail::No release artifacts found to checksum"
+            exit 1
+          fi
+          sha256sum "${files[@]}" > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Create Release
