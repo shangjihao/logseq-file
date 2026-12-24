@@ -20,10 +20,20 @@ const inputSimpleTable = async (page) => {
   await page.waitForTimeout(KEY_DELAY)
 }
 
+const ensureEditFirstBlock = async (page) => {
+  const textarea = page.locator('textarea >> nth=0')
+  await expect(async () => {
+    if (!(await textarea.isVisible())) {
+      await editFirstBlock(page)
+    }
+    await expect(textarea).toBeVisible({ timeout: 1000 })
+  }).toPass({ timeout: 10000 })
+}
+
 // The following function does not assume any state, and will prepend the provided lines to the 
 // first block of the document 
 const prependPropsToFirstBlock = async (page, block, ...props) => {
-  await editFirstBlock(page) 
+  await ensureEditFirstBlock(page)
   await page.waitForTimeout(KEY_DELAY) 
   await navigateToStartOfBlock(page, block)
   await page.waitForTimeout(KEY_DELAY) 
@@ -40,7 +50,7 @@ const prependPropsToFirstBlock = async (page, block, ...props) => {
 }
 
 const setPropInFirstBlock = async (page, block, prop, value) => {
-  await editFirstBlock(page)
+  await ensureEditFirstBlock(page)
   await page.waitForTimeout(KEY_DELAY)
   await navigateToStartOfBlock(page, block)
   await page.waitForTimeout(KEY_DELAY)
@@ -94,30 +104,31 @@ test('table can have it\'s version changed via props', async ({ page, block, gra
   await inputSimpleTable(page)
 
   // find and confirm existence of first data cell
-  await expect(await page.locator('table tbody tr >> nth=0').innerHTML()).toContain('A1</td>')
+  await expect(page.locator('table tbody tr >> nth=0')).toContainText('A1')
 
   // change to a version 2 table
   await setPropInFirstBlock(page, block, 'logseq.table.version', '2')
 
   // find and confirm existence of first data cell in new format
-  await expect(await page.getByTestId('v2-table-container').innerHTML()).toContain('A1</div>')
+  await expect(page.getByTestId('v2-table-container')).toContainText('A1')
 })
 
 test('table can configure logseq.color::', async ({ page, block, graphDir }) => {
   const pageTitle = await createRandomPage(page)
 
-  // create a v1 table 
+  // create a v2 table 
   await page.keyboard.type('logseq.table.version:: 2')
   await page.keyboard.press('Shift+Enter')
   await inputSimpleTable(page)
 
-  // check for default general config 
-  await expect(await page.getByTestId('v2-table-gradient-accent')).not.toBeVisible()
+  // wait for v2 table to render before checking default gradient accent state
+  await expect(page.getByTestId('v2-table-container')).toBeVisible()
+  await expect(page.getByTestId('v2-table-gradient-accent')).not.toBeVisible()
 
   await setPropInFirstBlock(page, block, 'logseq.color', 'red')
 
   // check for gradient accent 
-  await expect(await page.getByTestId('v2-table-gradient-accent')).toBeVisible()
+  await expect(page.getByTestId('v2-table-gradient-accent')).toBeVisible()
 })
 
 test('table can configure logseq.table.hover::', async ({ page, block, graphDir }) => {

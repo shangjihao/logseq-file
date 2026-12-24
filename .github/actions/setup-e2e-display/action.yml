@@ -1,0 +1,30 @@
+name: Setup E2E Virtual Display
+description: Configure virtual framebuffer (Xvfb) and Fluxbox window manager for headless Electron E2E tests
+
+runs:
+  using: composite
+  steps:
+    - name: Allow unprivileged user namespaces for Electron on Ubuntu 24.04+
+      shell: bash
+      run: |
+        if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        fi
+
+    - name: Install Fluxbox
+      shell: bash
+      run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fluxbox
+
+    - name: Start Xvfb
+      shell: bash
+      run: |
+        Xvfb :1 -noreset -screen 0 1024x768x24 >/dev/null 2>&1 &
+        for i in $(seq 1 50); do [ -S /tmp/.X11-unix/X1 ] && break; sleep 0.1; done
+        test -S /tmp/.X11-unix/X1
+
+    - name: Start Fluxbox
+      shell: bash
+      run: |
+        DISPLAY=:1.0 fluxbox >/dev/null 2>&1 &
+        for i in $(seq 1 30); do pgrep -x fluxbox >/dev/null && break; sleep 0.1; done
+        pgrep -x fluxbox >/dev/null

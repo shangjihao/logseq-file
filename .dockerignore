@@ -1,0 +1,13 @@
+.git
+.github
+.shadow-cljs
+node_modules
+static/node_modules
+static/out
+deps/*/node_modules
+packages/*/node_modules
+e2e-dump
+tmp
+test-results
+playwright-report
+*.log

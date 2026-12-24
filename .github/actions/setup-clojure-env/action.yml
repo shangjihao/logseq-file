@@ -1,0 +1,69 @@
+name: Setup Clojure and Java Environment
+description: Install Zulu JDK, Clojure CLI, optional Babashka, and restore Maven/gitlibs/Babashka caches
+
+inputs:
+  java-version:
+    description: Java version to install
+    required: false
+    default: '21'
+  clojure-version:
+    description: Clojure CLI version to install
+    required: false
+    default: '1.11.1.1413'
+  babashka-version:
+    description: Babashka version to install (empty to skip)
+    required: false
+    default: ''
+  cache-prefix:
+    description: Cache key prefix to isolate root and subproject caches
+    required: false
+    default: 'root'
+  deps-file:
+    description: Primary deps.edn path relative to repo root for cache key hashing
+    required: false
+    default: 'deps.edn'
+  extra-cache-file:
+    description: Optional secondary file (e.g. bb.edn) relative to repo root for cache key hashing
+    required: false
+    default: 'deps.edn'
+  prep-alias:
+    description: Optional Clojure alias to pre-fetch with `clojure -A:<alias> -P` on cache miss
+    required: false
+    default: ''
+  working-directory:
+    description: Working directory for pre-fetching Clojure deps
+    required: false
+    default: '.'
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Java
+      uses: actions/setup-java@v6
+      with:
+        distribution: 'zulu'
+        java-version: ${{ inputs.java-version }}
+
+    - name: Set up Clojure
+      uses: DeLaGuardo/setup-clojure@13.8.0
+      with:
+        cli: ${{ inputs.clojure-version }}
+        bb: ${{ inputs.babashka-version }}
+
+    - name: Cache Clojure and Babashka deps
+      uses: actions/cache@v6
+      id: clojure-deps
+      with:
+        path: |
+          ~/.m2/repository
+          ~/.gitlibs
+          ~/.babashka/pods
+        key: ${{ runner.os }}-clj-${{ inputs.cache-prefix }}-${{ hashFiles(inputs.deps-file, inputs.extra-cache-file) }}
+        restore-keys: |
+          ${{ runner.os }}-clj-${{ inputs.cache-prefix }}-
+
+    - name: Fetch Clojure deps
+      if: inputs.prep-alias != '' && steps.clojure-deps.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: clojure -A:${{ inputs.prep-alias }} -P

@@ -1,0 +1,40 @@
+name: Setup Node.js and pnpm
+description: Install pnpm and Node.js with optional pnpm store caching
+
+inputs:
+  node-version:
+    description: Node.js version to install
+    required: false
+    default: '22'
+  package-json-file:
+    description: Path to package.json for pnpm packageManager resolution (relative to workspace root)
+    required: false
+    default: 'package.json'
+  pnpm-version:
+    description: Explicit pnpm version override (leave empty to read from packageManager)
+    required: false
+    default: ''
+  enable-cache:
+    description: Whether to enable pnpm store caching in actions/setup-node
+    required: false
+    default: 'true'
+  cache-dependency-path:
+    description: Lockfile path(s) for pnpm cache key (newline-delimited)
+    required: false
+    default: 'pnpm-lock.yaml'
+
+runs:
+  using: composite
+  steps:
+    - name: Set up pnpm
+      uses: pnpm/action-setup@v6
+      with:
+        version: ${{ inputs.pnpm-version }}
+        package_json_file: ${{ inputs.package-json-file }}
+
+    - name: Set up Node.js
+      uses: actions/setup-node@v7
+      with:
+        node-version: ${{ inputs.node-version }}
+        cache: ${{ inputs.enable-cache == 'true' && 'pnpm' || '' }}
+        cache-dependency-path: ${{ inputs.enable-cache == 'true' && inputs.cache-dependency-path || '' }}
