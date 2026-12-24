@@ -18,4 +18,19 @@
             (map #(str "/" %) files)
             {:hidden ["script" "/dev"]}
             identity))
-        "Removes hidden files if they start with '/'")))
+        "Removes hidden files if they start with '/'")
+
+    (is (= ["pages/foo.md"]
+           (common-config/remove-hidden-files
+            ["pages/foo.md" "AGENTS.md"]
+            {:hidden ["AGENTS.md" ""]}
+            identity))
+        "Ignores blank patterns while hiding matching files")))
+
+(deftest hidden-path?
+  (is (true? (boolean (common-config/hidden-path? "AGENTS.md" {:hidden ["AGENTS.md"]}))))
+  (is (true? (boolean (common-config/hidden-path? "AGENTS.md" {:hidden ["/AGENTS.md"]}))))
+  (is (true? (boolean (common-config/hidden-path? "/AGENTS.md" {:hidden ["AGENTS.md"]}))))
+  (is (false? (boolean (common-config/hidden-path? "pages/foo.md" {:hidden ["AGENTS.md"]}))))
+  (is (false? (boolean (common-config/hidden-path? nil {:hidden ["AGENTS.md" ""]}))))
+  (is (false? (boolean (common-config/hidden-path? "pages/foo.md" {:hidden ["" "  "]})))))

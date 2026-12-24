@@ -13,11 +13,13 @@
             [frontend.handler.global-config :as global-config-handler]
             [frontend.handler.notification :as notification]
             [frontend.handler.page :as page-handler]
+            [frontend.handler.repo-config :as repo-config-handler]
             [frontend.handler.ui :as ui-handler]
             [frontend.state :as state]
             [frontend.util :as util]
             [frontend.util.fs :as fs-util]
             [lambdaisland.glogi :as log]
+            [logseq.common.config :as common-config]
             [logseq.common.path :as path]
             [logseq.graph-parser.config :as gp-config]
             [logseq.graph-parser.util.block-ref :as block-ref]
@@ -81,6 +83,11 @@
               (state/pub-event! [:graph/dir-back repo dir])
 
               (contains? (:file/unlinked-dirs @state/state) dir)
+              nil
+
+              (and (not global-dir)
+                   (contains? #{"add" "change"} type)
+                   (common-config/hidden-path? path (state/get-config repo)))
               nil
 
               (and (= "add" type)
@@ -201,13 +208,22 @@
       (p/let [[files deleted-files]
               (-> (fs/readdir repo-dir :path-only? true)
                   (p/chain (fn [files]
-                             (->> files
-                                  (map #(path/relative-path repo-dir %))
-                                  (remove #(fs-util/ignored-path? repo-dir %))
-                                  (sort-by (fn [f] [(not (string/starts-with? f "logseq/"))
-                                                    (not (string/starts-with? f "journals/"))
-                                                    (not (string/starts-with? f "pages/"))
-                                                    (string/lower-case f)]))))
+                             (let [files (->> files
+                                              (map #(path/relative-path repo-dir %))
+                                              (remove #(fs-util/ignored-path? repo-dir %)))]
+                               (p/let [config (if (some #(= "logseq/config.edn" %) files)
+                                                (-> (fs/read-file repo-dir "logseq/config.edn")
+                                                    (p/then (fn [content]
+                                                              (when content
+                                                                (repo-config-handler/set-repo-config-state! graph content))
+                                                              (state/get-config graph)))
+                                                    (p/catch (fn [_] (state/get-config graph))))
+                                                (p/resolved (state/get-config graph)))]
+                                 (->> (common-config/remove-hidden-files files config identity)
+                                      (sort-by (fn [f] [(not (string/starts-with? f "logseq/"))
+                                                        (not (string/starts-with? f "journals/"))
+                                                        (not (string/starts-with? f "pages/"))
+                                                        (string/lower-case f)]))))))
                            (fn [files]
                              (let [deleted-files (set/difference (set db-files) (set files))]
                                [(->> files
@@ -236,6 +252,7 @@
         (when (seq deleted-files)
           (let [delete-tx-data (->> (db/delete-files deleted-files)
                                     (concat (db/delete-blocks graph deleted-files nil))
+                                    (concat (db/delete-pages-by-files graph deleted-files))
                                     (remove nil?))]
             (db/transact! graph delete-tx-data {:delete-files? true})))
         (-> (p/delay 500) ;; workaround for notification ui not showing
