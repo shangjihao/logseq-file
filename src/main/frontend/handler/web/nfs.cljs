@@ -19,6 +19,7 @@
             [frontend.util.fs :as util-fs]
             [goog.object :as gobj]
             [lambdaisland.glogi :as log]
+            [logseq.common.config :as common-config]
             [logseq.graph-parser.util :as gp-util]
             [promesa.core :as p]))
 
@@ -242,7 +243,7 @@
                               (seq diffs))
                       (-> (repo-handler/load-repo-to-db! repo
                                                          {:diffs     diffs
-                                                          :nfs-files modified-files
+                                                          :file-objs modified-files
                                                           :refresh? (not re-index?)
                                                           :new-graph? re-index?})
                           (p/then (fn [_state]
@@ -251,7 +252,9 @@
                                      (js/console.error "load-repo-to-db" error)))))
 
                     (when (and (util/electron?) (not re-index?))
-                      (db/transact! repo new-files))))))))
+                      (let [visible-files (common-config/remove-hidden-files new-files (state/get-config repo) :file/path)]
+                        (when (seq visible-files)
+                          (db/transact! repo visible-files))))))))))
 
 (defn- reload-dir!
   "Handle refresh and re-index"

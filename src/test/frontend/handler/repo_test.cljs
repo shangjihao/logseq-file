@@ -1,6 +1,9 @@
 (ns frontend.handler.repo-test
   (:require [cljs.test :refer [deftest use-fixtures testing is]]
+            [frontend.handler.file :as file-handler]
             [frontend.handler.repo :as repo-handler]
+            [frontend.handler.route :as route-handler]
+            [frontend.state :as state]
             [frontend.test.helper :as test-helper :refer [load-test-files]]
             [logseq.graph-parser.cli :as gp-cli]
             [logseq.graph-parser.test.docs-graph-helper :as docs-graph-helper]
@@ -8,10 +11,17 @@
             [frontend.db.model :as model]
             [frontend.db.conn :as conn]
             [clojure.edn :as edn]
+            [promesa.core :as p]
             ["path" :as node-path]
             ["fs" :as fs]))
 
-(use-fixtures :each test-helper/start-and-destroy-db)
+(use-fixtures :each
+  {:before (fn []
+             (state/set-current-repo! test-helper/test-db)
+             (test-helper/start-test-db!))
+   :after (fn []
+            (state/set-current-repo! nil)
+            (test-helper/destroy-test-db!))})
 
 (deftest ^:integration parse-and-load-files-to-db
   (let [graph-dir "src/test/docs-0.9.2"
@@ -64,3 +74,71 @@
       (is (= [(parse-uuid test-uuid)] (model/get-all-referenced-blocks-uuid)))
       (is (= 0 (get-page-block-count "referrer")))
       (is (= 2 (get-page-block-count "updatedPage"))))))
+
+(deftest load-repo-to-db-respects-hidden-config
+  (let [repo "logseq_local_/tmp/test-hidden-repo"]
+    (conn/start! repo)
+    (try
+      (with-redefs [route-handler/redirect-to-home! (constantly nil)]
+        (repo-handler/load-repo-to-db!
+         repo
+         {:refresh? true
+          :file-objs [{:file/path "logseq/config.edn"
+                       :file/content "{:hidden [\"AGENTS.md\"]}"}
+                      {:file/path "AGENTS.md"
+                       :file/content "- agent instructions"}
+                      {:file/path "pages/visible.md"
+                       :file/content "- visible note"}]})
+        (is (nil? (model/get-file repo "AGENTS.md"))
+            "Hidden file should not be loaded into db by load-repo-to-db!")
+        (is (some? (model/get-file repo "pages/visible.md"))
+            "Non-hidden file should be loaded into db"))
+      (finally
+        (conn/remove-conn! repo)))))
+
+(deftest load-new-repo-to-db-respects-global-hidden-config
+  (let [repo "logseq_local_/tmp/test-global-hidden-repo"]
+    (conn/start! repo)
+    (try
+      (state/set-global-config! {:hidden ["AGENTS.md"]} "{:hidden [\"AGENTS.md\"]}")
+      (with-redefs [route-handler/redirect-to-home! (constantly nil)
+                    repo-handler/create-default-files! (constantly nil)]
+        (repo-handler/load-new-repo-to-db!
+         repo
+         {:file-objs [{:file/path "logseq/config.edn"
+                       :file/content "{:meta/version 1}"}
+                      {:file/path "AGENTS.md"
+                       :file/content "- agent instructions"}
+                      {:file/path "pages/visible.md"
+                       :file/content "- visible note"}]})
+        (is (nil? (model/get-file repo "AGENTS.md"))
+            "Global :hidden should filter files when repo config does not override :hidden")
+        (is (some? (model/get-file repo "pages/visible.md"))))
+      (finally
+        (state/set-global-config! {} "{}")
+        (conn/remove-conn! repo)))))
+
+(deftest alter-config-edn-removes-newly-hidden-files-from-db
+  (cljs.test/async
+   done
+   (let [repo test-helper/test-db]
+     (load-test-files [{:file/path "logseq/config.edn"
+                        :file/content "{:hidden []}"}
+                       {:file/path "AGENTS.md"
+                        :file/content "- agent instructions"}
+                       {:file/path "pages/visible.md"
+                        :file/content "- visible note"}])
+     (is (some? (model/get-file repo "AGENTS.md")))
+     (is (some? (model/get-page "agents")))
+     (-> (p/do!
+          (file-handler/alter-file repo "logseq/config.edn" "{:hidden [\"AGENTS.md\"]}"
+                                   {:from-disk? true})
+          (p/delay 50))
+         (p/then (fn [_]
+                   (is (nil? (model/get-file repo "AGENTS.md"))
+                       "Hidden file should be retracted from db after config.edn update")
+                   (is (nil? (model/get-page "agents"))
+                       "Hidden page should be retracted from db after config.edn update")
+                   (is (some? (model/get-file repo "pages/visible.md"))
+                       "Non-hidden file should remain in db")))
+         (p/finally done)))))

@@ -1516,11 +1516,22 @@ independent of format as format specific heading characters are stripped"
   (mapv (fn [path] [:db.fn/retractEntity [:file/path path]]) files))
 
 (defn delete-pages-by-files
-  [files]
-  (let [pages (->> (mapv get-file-page files)
-                   (remove nil?))]
-    (when (seq pages)
-      (mapv (fn [page] [:db.fn/retractEntity [:block/name page]]) (map util/page-name-sanity-lc pages)))))
+  ([files]
+   (delete-pages-by-files (state/get-current-repo) files))
+  ([repo-url files]
+   (when (and repo-url (seq files))
+     (when-let [db (conn/get-db repo-url)]
+       (let [paths (set files)
+             pages (d/q '[:find [?page ...]
+                          :in $ ?paths
+                          :where
+                          [?file :file/path ?path]
+                          [(contains? ?paths ?path)]
+                          [?page :block/file ?file]
+                          [?page :block/name]]
+                        db paths)]
+         (when (seq pages)
+           (mapv (fn [eid] [:db.fn/retractEntity eid]) pages)))))))
 
 (defn set-file-content!
   ([repo path content]

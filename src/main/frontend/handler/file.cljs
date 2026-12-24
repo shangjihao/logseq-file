@@ -20,6 +20,7 @@
             [lambdaisland.glogi :as log]
             [promesa.core :as p]
             [frontend.mobile.util :as mobile-util]
+            [logseq.common.config :as common-config]
             [logseq.common.path :as path]
             [logseq.graph-parser.config :as gp-config]))
 
@@ -116,6 +117,21 @@
                                    (when original-content {:old-content original-content}))]
     (fs/write-plain-text-file! repo path-dir path content write-file-options')))
 
+(defn- remove-hidden-files-from-db!
+  [repo]
+  (when repo
+    (let [effective-config (state/get-config repo)
+          hidden-files (->> (db/get-files repo)
+                            (map first)
+                            (filter #(common-config/hidden-path? % effective-config)))]
+      (when (seq hidden-files)
+        (let [delete-tx-data (->> (db/delete-files hidden-files)
+                                  (concat (db/delete-blocks repo hidden-files nil))
+                                  (concat (db/delete-pages-by-files repo hidden-files))
+                                  (remove nil?))]
+          (db/transact! repo delete-tx-data {:delete-files? true})
+          (ui-handler/re-render-root!))))))
+
 (defn alter-global-file
   "Does pre-checks on a global file, writes if it's not already written
   (:from-disk? is not set) and then does post-checks. Currently only handles
@@ -128,6 +144,7 @@
         (-> (p/let [_ (when-not from-disk?
                         (fs/write-plain-text-file! "" nil path content {:skip-compare? true}))]
               (p/do! (global-config-handler/restore-global-config!)
+                     (remove-hidden-files-from-db! (state/get-current-repo))
                      (state/pub-event! [:shortcut/refresh])))
             (p/catch (fn [error]
                        (state/pub-event! [:notification/show
@@ -185,6 +202,7 @@
 
                 (= path "logseq/config.edn")
                 (p/let [_ (repo-config-handler/restore-repo-config! repo content)]
+                  (remove-hidden-files-from-db! repo)
                   (state/pub-event! [:shortcut/refresh]))))
             (p/catch
              (fn [error]

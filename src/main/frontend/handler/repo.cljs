@@ -272,8 +272,9 @@
         ;; NOTE: Use config while parsing. Make sure it's the current journal title format
         ;; config should be loaded to state first
         _ (state/set-config! repo-url config)
+        effective-config (state/get-config repo-url)
         ;; remove :hidden files from file-objs, :hidden
-        file-objs (common-config/remove-hidden-files file-objs config :file/path)]
+        file-objs (common-config/remove-hidden-files file-objs effective-config :file/path)]
 
     ;; Load to db even it's empty, (will create default files)
     (parse-files-and-load-to-db! repo-url file-objs {:new-graph? new-graph?
@@ -293,8 +294,11 @@
                    (state/get-config repo-url))
         ;; NOTE: Use config while parsing. Make sure it's the current journal title format
         _ (state/set-config! repo-url config)
-        nfs-files (common-config/remove-hidden-files file-objs config :file/node-node-path)
-        diffs (common-config/remove-hidden-files diffs config :path)
+        effective-config (state/get-config repo-url)
+        nfs-files (common-config/remove-hidden-files file-objs effective-config :file/path)
+        diffs (remove #(and (not= "remove" (:type %))
+                            (common-config/hidden-path? (:path %) effective-config))
+                      diffs)
         load-contents (fn [files option]
                         (file-handler/load-files-contents!
                          repo-url
@@ -302,9 +306,10 @@
                          (fn [files-contents]
                            (parse-files-and-load-to-db! repo-url files-contents (assoc option :refresh? refresh?)))))]
     (cond
-      (and (not (seq diffs)) nfs-files)
+      (and (not (seq diffs)) (seq nfs-files))
       (parse-files-and-load-to-db! repo-url nfs-files {:new-graph? new-graph?
-                                                       :empty-graph? empty-graph?})
+                                                       :empty-graph? empty-graph?
+                                                       :refresh? refresh?})
 
       :else
       (when (seq diffs)
@@ -322,7 +327,7 @@
                               (db/delete-blocks repo-url modify-files false))
                              (remove nil?))
               delete-pages (if (seq remove-files)
-                             (db/delete-pages-by-files remove-files)
+                             (db/delete-pages-by-files repo-url remove-files)
                              [])
               add-or-modify-files (some->>
                                    (concat modify-files add-files)
