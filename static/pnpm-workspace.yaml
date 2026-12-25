@@ -1,4 +1,4 @@
-# Keep in sync with .npmrc for pnpm 10/11/12 compatibility.
+# Required by Electron Forge when using pnpm.
 nodeLinker: hoisted
 blockExoticSubdeps: false
 
@@ -12,10 +12,14 @@ overrides:
   strip-ansi: ^6.0.1
 
 allowBuilds:
+  '@bitdisaster/exe-icon-extractor': false
   '@logseq/rsapi': true
   '@sentry/cli': true
   better-sqlite3: true
   dugite: true
   electron: true
+  electron-deeplink: false
   electron-winstaller: true
   esbuild: true
+  fs-xattr: true
+  macos-alias: true

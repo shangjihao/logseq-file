@@ -182,7 +182,7 @@ jobs:
       - name: Fetch pnpm deps for E2E test
         run: |
           pnpm install --frozen-lockfile
-          (cd static && pnpm install --ignore-workspace --frozen-lockfile && pnpm rebuild:all)
+          (cd static && pnpm install --frozen-lockfile && pnpm rebuild:all)
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: true
 

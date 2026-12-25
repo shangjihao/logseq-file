@@ -39,11 +39,11 @@ const css = {
 
 const common = {
   clean () {
-    return del(['./static/**/*', '!./static/.npmrc', '!./static/pnpm-lock.yaml', '!./static/pnpm-workspace.yaml', '!./static/node_modules'])
+    return del(['./static/**/*', '!./static/pnpm-lock.yaml', '!./static/pnpm-workspace.yaml', '!./static/node_modules'])
   },
 
   syncResourceFile () {
-    return gulp.src([resourceFilePath, path.join(resourcesPath, '.npmrc')]).pipe(gulp.dest(outputPath))
+    return gulp.src(resourceFilePath).pipe(gulp.dest(outputPath))
   },
 
   // NOTE: All assets from node_modules are copied to the output directory
