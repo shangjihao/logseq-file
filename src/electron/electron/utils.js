@@ -274,9 +274,14 @@ export const ASSETS_SCHEME_PRIVILEGES = {
 // would hand every plugin every file on disk, readable.
 //
 // The legitimate roots are the graph directories (which main learns first-hand
-// in handler/set-current-graph!) and the asset alias directories the user picked
+// in handler/set-current-graph!), the asset alias directories the user picked
 // in Settings (pushed over :setAssetsAliasDirs and persisted, so the roots are
-// known before the renderer speaks after a restart).
+// known before the renderer speaks after a restart), the dot-root plugins
+// directory (~/.logseq/plugins), and the registered external plugin roots
+// (seededRoots / sessionRoots) so plugin themes loaded over assets:// can
+// resolve their stylesheets and relative assets. All plugin roots are already
+// readable by plugin frames over the same-origin lsp:// scheme, so allowing
+// them here adds no new filesystem reach.
 //
 // KNOWN LIMIT, shared with resolveWithin: containment is path-resolution only,
 // not realpath, so a symlink INSIDE a registered root that points outside it is
@@ -315,12 +320,15 @@ export const assetRootCount = () => assetRoots.size
  * to keys that are undefined on Node's real path object, and the check then
  * fails silently for every contained path.
  */
+const isWithinRoot = (full, base) =>
+  full === base || full.startsWith(base + '/') || full.startsWith(base + '\\')
+
 const resolveWithinAnyRoot = (candidate) => {
   if (typeof candidate !== 'string' || candidate === '') return null
   const full = path.resolve(candidate)
-  for (const base of assetRoots) {
-    if (full === base || full.startsWith(base + '/') || full.startsWith(base + '\\')) {
-      return full
+  for (const roots of [assetRoots, seededRoots, sessionRoots]) {
+    for (const base of roots) {
+      if (isWithinRoot(full, base)) return full
     }
   }
   return null
