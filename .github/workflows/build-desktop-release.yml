@@ -212,7 +212,7 @@ jobs:
       - name: Fetch pnpm deps for E2E test
         run: |
           pnpm install --frozen-lockfile
-          (cd static && pnpm install --ignore-workspace --frozen-lockfile && pnpm rebuild:all)
+          (cd static && pnpm install --frozen-lockfile && pnpm rebuild:all)
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: true
 
@@ -264,7 +264,7 @@ jobs:
           cache-dependency-path: static/pnpm-lock.yaml
 
       - name: Build/Release Electron App
-        run: pnpm install --ignore-workspace --frozen-lockfile && pnpm electron:make
+        run: pnpm install --frozen-lockfile && pnpm electron:make
         working-directory: ./static
 
       - name: Save artifacts
@@ -314,7 +314,7 @@ jobs:
         env:
           npm_config_arch: arm64
         run: |
-          pnpm install --ignore-workspace --frozen-lockfile --config.arch=arm64 --config.os=linux
+          pnpm install --frozen-lockfile --config.arch=arm64 --config.os=linux
           rsapi_version=$(node -e 'console.log(require("@logseq/rsapi/package.json").optionalDependencies["@logseq/rsapi-linux-arm64-gnu"])')
           temp_dir=$(mktemp -d)
           cd "$temp_dir"
@@ -394,7 +394,7 @@ jobs:
           }
 
       - name: Deps Electron app
-        run: pnpm install --ignore-workspace --frozen-lockfile
+        run: pnpm install --frozen-lockfile
         working-directory: ./static
 
       - name: Fix Deps Electron app
@@ -499,7 +499,7 @@ jobs:
           p12-password: ${{ secrets.APPLE_CERTIFICATES_P12_PASSWORD }}
 
       - name: Build/Release Electron App for x64
-        run: pnpm install --ignore-workspace --frozen-lockfile && pnpm rebuild:all && pnpm electron:make
+        run: pnpm install --frozen-lockfile && pnpm rebuild:all && pnpm electron:make
         working-directory: ./static
         env:
           APPLE_ID: ${{ secrets.APPLE_ID_EMAIL }}
@@ -567,7 +567,7 @@ jobs:
           p12-password: ${{ secrets.APPLE_CERTIFICATES_P12_PASSWORD }}
 
       - name: Fetch deps and fix dugite arch for arm64
-        run: pnpm install --ignore-workspace --frozen-lockfile --force && pnpm rebuild:all && cd node_modules/dugite && npm_config_arch=arm64 node script/download-git.js
+        run: pnpm install --frozen-lockfile --force && pnpm rebuild:all && cd node_modules/dugite && npm_config_arch=arm64 node script/download-git.js
         working-directory: ./static
 
       - name: Build/Release Electron App for arm64

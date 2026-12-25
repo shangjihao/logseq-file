@@ -1,5 +1,7 @@
-# Keep in sync with .npmrc for pnpm 10/11/12 compatibility.
+# Keep transitive npm packages reachable from the root node_modules so
+# shadow-cljs browser builds can resolve them during compile and watch.
 shamefullyHoist: true
+preferFrozenLockfile: true
 
 overrides:
   'pixi-graph-fork>@pixi/app': 6.2.0
@@ -21,5 +23,8 @@ overrides:
   'pixi-graph-fork>@pixi/math': 6.2.0
 
 allowBuilds:
+  canvas: false
   electron: true
+  es5-ext: false
   esbuild: true
+  fsevents: false

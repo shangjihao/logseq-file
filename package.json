@@ -2,7 +2,7 @@
     "name": "logseq-og",
     "version": "1.0.1",
     "private": true,
-    "packageManager": "pnpm@10.33.0",
+    "packageManager": "pnpm@12.30.1",
     "main": "static/electron.js",
     "devDependencies": {
         "@axe-core/playwright": "=4.4.4",
@@ -75,7 +75,7 @@
         "cljs:lint": "clojure -M:clj-kondo --parallel --lint src --cache false",
         "ios:dev": "cross-env PLATFORM=ios gulp cap",
         "android:dev": "cross-env PLATFORM=android gulp cap",
-        "amplify:build": "pnpm --dir packages/amplify install --ignore-workspace",
+        "amplify:build": "pnpm --dir packages/amplify install",
         "postinstall": "pnpm amplify:build"
     },
     "dependencies": {
@@ -152,30 +152,5 @@
         "threads": "1.6.5",
         "url": "^0.11.0",
         "yargs-parser": "20.2.4"
-    },
-    "pnpm": {
-        "overrides": {
-            "pixi-graph-fork>@pixi/app": "6.2.0",
-            "pixi-graph-fork>@pixi/constants": "6.2.0",
-            "pixi-graph-fork>@pixi/core": "6.2.0",
-            "pixi-graph-fork>@pixi/display": "6.2.0",
-            "pixi-graph-fork>@pixi/graphics": "6.2.0",
-            "pixi-graph-fork>@pixi/interaction": "6.2.0",
-            "pixi-graph-fork>@pixi/loaders": "6.2.0",
-            "pixi-graph-fork>@pixi/ticker": "6.2.0",
-            "pixi-graph-fork>@pixi/sprite": "6.2.0",
-            "pixi-graph-fork>@pixi/text": "6.2.0",
-            "pixi-graph-fork>@pixi/text-bitmap": "6.2.0",
-            "pixi-graph-fork>@pixi/utils": "6.2.0",
-            "pixi-graph-fork>@pixi/runner": "6.2.0",
-            "pixi-graph-fork>@pixi/mesh": "6.2.0",
-            "pixi-graph-fork>@pixi/settings": "6.2.0",
-            "pixi-graph-fork>@pixi/mixin-get-child-by-name": "6.2.0",
-            "pixi-graph-fork>@pixi/math": "6.2.0"
-        },
-        "onlyBuiltDependencies": [
-            "electron",
-            "esbuild"
-        ]
     }
 }
