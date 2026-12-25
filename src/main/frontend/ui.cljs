@@ -428,12 +428,16 @@
 (defn apply-custom-theme-effect! [theme]
   (when config/lsp-enabled?
     (when-let [custom-theme (state/sub [:ui/custom-theme (keyword theme)])]
-      ;; If the name is nil, the user has not set a custom theme (initially {:mode light/dark}).
-      ;; The url is not used because the default theme does not have an url.
-      (if (some? (:name custom-theme))
-        (js/LSPluginCore.selectTheme (bean/->js custom-theme)
-                                     (bean/->js {:emit false}))
-        (state/set-state! :plugin/selected-theme (:url custom-theme))))))
+      ;; Migrate legacy file:// theme URLs persisted before assets:// theme loading.
+      (let [custom-theme (cond-> custom-theme
+                           (and (util/electron?) (string? (:url custom-theme)))
+                           (update :url #(string/replace-first % #"^file://" "assets://")))]
+        ;; If the name is nil, the user has not set a custom theme (initially {:mode light/dark}).
+        ;; The url is not used because the default theme does not have an url.
+        (if (some? (:name custom-theme))
+          (js/LSPluginCore.selectTheme (bean/->js custom-theme)
+                                       (bean/->js {:emit false}))
+          (state/set-state! :plugin/selected-theme (:url custom-theme)))))))
 
 (defn setup-system-theme-effect!
   []

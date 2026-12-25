@@ -20,7 +20,10 @@ import {
   seedAssetRoots,
   clearAssetRoots,
   assetRootCount,
-  resolveAssetsSchemeUrl
+  resolveAssetsSchemeUrl,
+  seedPluginRoots,
+  addPluginRoot,
+  clearPluginRoots
 } from '../../src/electron/electron/utils.js'
 
 const GRAPH = path.resolve('/srv/graph')
@@ -57,7 +60,10 @@ describe('scheme privileges', () => {
 })
 
 describe('seedAssetRoots', () => {
-  beforeEach(() => clearAssetRoots())
+  beforeEach(() => {
+    clearAssetRoots()
+    clearPluginRoots()
+  })
 
   test('registers each non-empty string root', () => {
     assert.equal(seedAssetRoots([GRAPH, ALIAS]), 2)
@@ -84,6 +90,7 @@ describe('seedAssetRoots', () => {
 describe('resolveAssetsSchemeUrl', () => {
   beforeEach(() => {
     clearAssetRoots()
+    clearPluginRoots()
     seedAssetRoots([GRAPH, ALIAS])
   })
 
@@ -156,6 +163,29 @@ describe('resolveAssetsSchemeUrl', () => {
     // Nothing legitimate produces one: every assets:// URL the renderer builds
     // is absolute.
     assert.equal(resolveAssetsSchemeUrl('assets://srv/graph/assets/a.pdf', { win32: false }), null)
+  })
+
+  test('resolves a theme stylesheet inside a seeded external plugin root', () => {
+    const extPlugin = path.resolve('/srv/my-theme-plugin')
+    seedPluginRoots([extPlugin])
+    const css = path.join(extPlugin, 'custom.css')
+    assert.equal(resolveAssetsSchemeUrl('assets://' + css), css)
+  })
+
+  test('resolves a theme stylesheet inside a session-added unpacked plugin root', () => {
+    const unpacked = path.resolve('/srv/unpacked-theme')
+    addPluginRoot(unpacked)
+    const css = path.join(unpacked, 'dist', 'theme.css')
+    assert.equal(resolveAssetsSchemeUrl('assets://' + css), css)
+  })
+
+  test('refuses traversal out of a plugin root', () => {
+    const extPlugin = path.resolve('/srv/my-theme-plugin')
+    seedPluginRoots([extPlugin])
+    assert.equal(
+      resolveAssetsSchemeUrl('assets://' + path.join(extPlugin, '..', 'secret.txt')),
+      null
+    )
   })
 })
 
