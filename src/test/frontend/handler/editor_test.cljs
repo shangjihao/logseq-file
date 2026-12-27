@@ -128,6 +128,54 @@
   ;; Reset state
   (state/set-editor-action! nil))
 
+(defn- keydown-new-line-handler
+  "Spied version of editor/keydown-new-line-handler"
+  [{:keys [value cursor-pos]}]
+  ;; Default cursor pos to end of line
+  (let [pos (or cursor-pos (count value))
+        input #js {:value value
+                   :selectionStart pos
+                   :selectionEnd pos}
+        content (atom nil)
+        new-pos (atom nil)]
+    (with-redefs [state/doc-mode-enter-for-new-line? (constantly false)
+                  state/get-input (constantly input)
+                  state/set-edit-content! (fn [_ value] (reset! content value))
+                  cursor/move-cursor-to (fn [_ pos] (reset! new-pos pos))
+                  util/nearest-scrollable-container (constantly #js {:scrollTop 0})]
+      (editor/keydown-new-line-handler nil #js {:preventDefault (fn [] nil)}))
+    {:content @content
+     :cursor-pos @new-pos}))
+
+(deftest keydown-new-line-handler-test
+  (testing "shift+enter continues a blockquote line"
+    (is (= {:content "> foo\n> " :cursor-pos 8}
+           (keydown-new-line-handler {:value "> foo"})))
+    (is (= {:content "> foo \n> bar" :cursor-pos 9}
+           (keydown-new-line-handler {:value "> foo bar" :cursor-pos 6})))
+    (is (= {:content "> > nested\n> > " :cursor-pos 15}
+           (keydown-new-line-handler {:value "> > nested"})))
+    (is (= {:content "  > indented\n  > " :cursor-pos 17}
+           (keydown-new-line-handler {:value "  > indented"})))
+    (is (= {:content ">no-space\n>" :cursor-pos 11}
+           (keydown-new-line-handler {:value ">no-space"})))
+    (is (= {:content "> first\n> second\n> " :cursor-pos 19}
+           (keydown-new-line-handler {:value "> first\n> second"}))))
+
+  (testing "shift+enter inserts a plain newline outside blockquotes"
+    (is (= {:content "plain\n" :cursor-pos 6}
+           (keydown-new-line-handler {:value "plain"})))
+    (is (= {:content "> first\nplain\n" :cursor-pos 14}
+           (keydown-new-line-handler {:value "> first\nplain"}))))
+
+  (testing "shift+enter at the start of a blockquote line doesn't duplicate the marker"
+    (is (= {:content "\n> foo" :cursor-pos 1}
+           (keydown-new-line-handler {:value "> foo" :cursor-pos 0}))))
+
+  (testing "shift+enter doesn't continue quotes inside fenced code blocks"
+    (is (= {:content "```\n> foo\n\n```" :cursor-pos 10}
+           (keydown-new-line-handler {:value "```\n> foo\n```" :cursor-pos 9})))))
+
 (defn- handle-last-input-handler
   "Spied version of editor/handle-last-input"
   [{:keys [value cursor-pos]}]
