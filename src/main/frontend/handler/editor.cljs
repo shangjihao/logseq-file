@@ -2278,10 +2278,29 @@
          (cursor/move-cursor-to input (+ selected-start (count insertion)))
          (set! (.-scrollTop scroll-container) scroll-pos))))))
 
+(defn- quote-prefix-at-line
+  "Return the blockquote prefix of the line at point, e.g. \"> \" or \"> > \",
+  or nil when the line is not a blockquote line or is inside a source block."
+  [input]
+  (when (not (thingatpt/admonition&src-at-point input))
+    (when-let [line (thingatpt/line-at-point input)]
+      (second (re-find #"^([ \t]*(?:>[ \t]*)+)" (:raw-content line))))))
+
 (defn- keydown-new-line
   "Insert newline to current cursor position"
-  []
-  (insert "\n"))
+  ([]
+   (keydown-new-line true))
+  ([continue-quote?]
+   (let [input (state/get-input)
+         prefix (when (and continue-quote? input)
+                  (quote-prefix-at-line input))
+         next-line (when prefix
+                     (subs (gobj/get input "value")
+                           (util/get-selection-end input)))]
+     (insert (str "\n"
+                  (if (and prefix (not (string/starts-with? next-line prefix)))
+                    prefix
+                    ""))))))
 
 (declare delete-and-update)
 
@@ -2480,9 +2499,9 @@
                           input
                           (+ (string/index-of content right-bound pos)
                              (count right-bound))))
-              "admonition-block" (keydown-new-line)
+              "admonition-block" (keydown-new-line false)
               "source-block" (do
-                               (keydown-new-line)
+                               (keydown-new-line false)
                                (case (:action thing-at-point)
                                  :into-code-editor
                                  (state/into-code-editor-mode!)
