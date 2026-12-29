@@ -145,7 +145,14 @@
     ["bla [[foobar]] bla" "foo"] "bla [[foobar]] bla"
     ["bla [[file:./foo.org][foo]] bla" "foo"] "bla foo bla"
     ["bla [[file:./pages/logseq.foo.org][custom label]] bla [[logseq/foo]]" "logseq/foo"]
-    "bla custom label bla logseq/foo"))
+    "bla custom label bla logseq/foo"
+    ["See [[file:./other.org][Other]] and [[file:./foo.org][Foo]]" "foo"]
+    "See [[file:./other.org][Other]] and Foo"
+    ["See [[file:./pages/myfoo.org][myfoo]]" "foo"]
+    "See [[file:./pages/myfoo.org][myfoo]]"
+    ["cost [[$100]] and [[a^b]] and [[foo\\]]" "$100"] "cost $100 and [[a^b]] and [[foo\\]]"
+    ["cost [[$100]] and [[a^b]] and [[foo\\]]" "a^b"] "cost [[$100]] and a^b and [[foo\\]]"
+    ["cost [[$100]] and [[a^b]] and [[foo\\]]" "foo\\"] "cost [[$100]] and [[a^b]] and foo\\"))
 
 (deftest test-remove-tag-ref
   (are [x y] (= (let [[content page-name] x]
@@ -162,7 +169,11 @@
     ["#foo #foobar bar#foo" "foo"] "#foobar bar#foo"
     ["line1 #[[foo]]\nline2" "foo"] "line1\nline2"
     ["两份健康 #中文 看来" "中文"] "两份健康 看来"
-    ["两份健康 #[[旧笔记]] 看来" "旧笔记"] "两份健康 看来"))
+    ["两份健康 #[[旧笔记]] 看来" "旧笔记"] "两份健康 看来"
+    ["see #Old Note here" "Old Note"] "see #Old Note here"
+    ["(#[[OldNote]])" "OldNote"] "()"
+    ["（#[[旧笔记]]）" "旧笔记"] "（）"
+    ["hello #[[$100]] world" "$100"] "hello world"))
 
 (deftest test-remove-tags-property-ref
   (are [x y] (= (let [[content page-name format] x]
@@ -176,6 +187,8 @@
     ["tags:: 旧笔记, 其他" "旧笔记" :markdown] "tags:: 其他"
     ["tags:: #[[旧笔记]], #其他" "旧笔记" :markdown] "tags:: #其他"
     ["tags:: [[My Tag]], [[Other]]" "my tag" :markdown] "tags:: [[Other]]"
+    ["tags:: [[Smith, John]], [[Other]]" "Smith, John" :markdown] "tags:: [[Other]]"
+    ["tags:: [[Old Note]] [[Keep]]" "Old Note" :markdown] "tags:: [[Keep]]"
     [":PROPERTIES:\n:tags: [[旧笔记]]\n:END:" "旧笔记" :org] ""
     [":PROPERTIES:\n:title: A\n:tags: [[旧笔记]], [[B]]\n:END:" "旧笔记" :org]
     ":PROPERTIES:\n:title: A\n:tags: [[B]]\n:END:"
@@ -190,7 +203,10 @@
     "tags:: [[保留]]\nsee 旧笔记 and end"
 
     ["related:: [[旧笔记]]\n#旧笔记 text" "旧笔记" :markdown]
-    "related:: 旧笔记\ntext"))
+    "related:: 旧笔记\ntext"
+
+    ["(#[[OldNote]]) （#[[OldNote]]）" "OldNote" :markdown]
+    "() （）"))
 
 (deftest test-remove-page-ref-from-properties
   (are [x y] (= (let [[props page-name format] x]
@@ -208,24 +224,37 @@
       (load-test-files [{:file/path "pages/Old Note.md"
                          :file/content "- self ref [[Old Note]]"}
                         {:file/path "pages/Other.md"
-                         :file/content "tags:: [[Old Note]], [[Keep]]\n- see [[Old Note]] here\n- note #[[Old Note]] end"}])
+                         :file/content "tags:: [[Old Note]], [[Keep]]\n- see [[Old Note]] here\n- note #[[Old Note]] end\n- block\n  related:: see [[Old Note]]"}
+                        {:file/path "pages/Stub.md"
+                         :file/content "tags:: [[Old Note]]"}])
       (let [other-page-id (:db/id (db/entity [:block/name "other"]))
+            stub-page-id (:db/id (db/entity [:block/name "stub"]))
             old-page-id (:db/id (db/entity [:block/name "old note"]))]
-        (with-redefs [outliner-file/sync-to-file (fn [page-ref]
-                                                   (swap! synced-pages conj (:db/id page-ref)))
+        (with-redefs [outliner-file/sync-to-file (fn
+                                                   ([page-ref]
+                                                    (swap! synced-pages conj [(:db/id page-ref) nil]))
+                                                   ([page-ref op]
+                                                    (swap! synced-pages conj [(:db/id page-ref) op])))
                       route-handler/redirect-to-home! (fn [] nil)
                       ui-handler/re-render-root! (fn [] nil)]
           (page-handler/delete! "Old Note" #() :delete-file? false :remove-refs? true))
         (is (nil? (db/entity [:block/name "old note"])))
-        (is (= [other-page-id] @synced-pages))
-        (let [blocks (db/get-page-blocks-no-cache "other")
+        (is (= #{[other-page-id nil] [stub-page-id :delete-blocks]} (set @synced-pages)))
+        (is (empty? (db/get-page-blocks-no-cache "stub")))
+        (let [other-page (db/entity [:block/name "other"])
+              blocks (db/get-page-blocks-no-cache "other")
               contents (set (map :block/content blocks))
-              pre-block (first (filter :block/pre-block? blocks))]
+              pre-block (first (filter :block/pre-block? blocks))
+              related-block (first (filter #(contains? (:block/properties %) :related) blocks))]
           (is (contains? contents "see Old Note here"))
           (is (contains? contents "note end"))
           (is (= #{"Keep"} (set (:tags (:block/properties pre-block)))))
+          (is (= #{"Keep"} (set (:tags (:block/properties other-page)))))
+          (is (= "[[Keep]]" (:tags (:block/properties-text-values pre-block))))
+          (is (= "see Old Note" (:related (:block/properties-text-values related-block))))
           (is (not-any? (fn [b]
-                          (some #(= old-page-id (:db/id %)) (:block/refs b)))
+                          (or (some #(= old-page-id (:db/id %)) (:block/refs b))
+                              (some #(= old-page-id (:db/id %)) (:block/path-refs b))))
                         blocks)))))))
 
 (deftest test-delete-keeps-refs-when-remove-refs-false
@@ -235,8 +264,11 @@
                          :file/content "- content"}
                         {:file/path "pages/Other.md"
                          :file/content "- see [[Old Note]] here"}])
-      (with-redefs [outliner-file/sync-to-file (fn [page-ref]
-                                                 (swap! synced-pages conj (:db/id page-ref)))
+      (with-redefs [outliner-file/sync-to-file (fn
+                                                 ([page-ref]
+                                                  (swap! synced-pages conj (:db/id page-ref)))
+                                                 ([page-ref _]
+                                                  (swap! synced-pages conj (:db/id page-ref))))
                     route-handler/redirect-to-home! (fn [] nil)
                     ui-handler/re-render-root! (fn [] nil)]
         (page-handler/delete! "Old Note" #() :delete-file? false))

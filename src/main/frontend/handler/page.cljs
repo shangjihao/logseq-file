@@ -310,6 +310,12 @@
                      f))
                  form))
 
+(def ^:private regex-special-chars (set "\\[]{}().+*?|^$/"))
+
+(defn- escape-regex
+  [s]
+  (apply str (map #(if (regex-special-chars %) (str "\\" %) %) s)))
+
 (defn- tag-item-matches?
   [item target-lc]
   (when (string? item)
@@ -319,6 +325,12 @@
                 (string/replace #"\]\]$" "")
                 (string/trim))]
       (= (util/page-name-sanity-lc s) target-lc))))
+
+(defn- split-tags-value
+  [value]
+  (->> (re-seq #"#?\[\[[^\]]+\]\]|(?:(?!#?\[\[)[^,])+" value)
+       (map string/trim)
+       (remove string/blank?)))
 
 (defn unlink-page-ref
   "Replace [[page-name]] (and Org file links to page-name) with plain text,
@@ -330,12 +342,12 @@
                      (string/replace trimmed "/" ".")
                      trimmed)
           org-pattern (re-pattern
-                       (str "(?i)\\[\\[file:\\.*/.*"
-                            (util/escape-regex-chars org-name)
-                            "\\.org\\]\\[(.*?)\\]\\]"))
+                       (str "(?i)\\[\\[file:(?:[^\\]]*/)?"
+                            (escape-regex org-name)
+                            "\\.org\\]\\[([^\\]]*)\\]\\]"))
           ref-pattern (re-pattern
                        (str "(?i)\\[\\[("
-                            (util/escape-regex-chars trimmed)
+                            (escape-regex trimmed)
                             ")\\]\\]"))]
       (-> content
           (string/replace org-pattern (fn [[_ label]] label))
@@ -345,9 +357,9 @@
 (defn- remove-tag-ref-in-line
   [line bracket-tag-re bare-tag-re]
   (let [[_ indent body] (re-find #"^([ \t]*)(.*)$" line)
-        body' (-> body
-                  (string/replace bracket-tag-re (fn [[_ lhs]] lhs))
-                  (string/replace bare-tag-re (fn [[_ lhs]] lhs)))]
+        body' (cond-> (string/replace body bracket-tag-re (fn [[_ lhs]] lhs))
+                bare-tag-re
+                (string/replace bare-tag-re (fn [[_ lhs]] lhs)))]
     (if (= body body')
       line
       (let [cleaned (-> body'
@@ -362,9 +374,11 @@
    redundant horizontal whitespace while preserving line breaks."
   [content page-name]
   (if (and (string? content) (not (string/blank? page-name)))
-    (let [escaped (util/escape-regex-chars (string/trim page-name))
-          bracket-tag-re (re-pattern (str "(?i)(^|[ \\t])#\\[\\[" escaped "\\]\\]"))
-          bare-tag-re (re-pattern (str "(?i)(^|[ \\t])#" escaped "(?=[,\\.]*($|[ \\t]))"))]
+    (let [trimmed (string/trim page-name)
+          escaped (escape-regex trimmed)
+          bracket-tag-re (re-pattern (str "(?i)(^|[^a-zA-Z0-9_])#\\[\\[" escaped "\\]\\]"))
+          bare-tag-re (when-not (re-find #"[\s\t]" trimmed)
+                        (re-pattern (str "(?i)(^|[ \\t])#" escaped "(?=[,\\.]*($|[ \\t]))")))]
       (->> (string/split content #"\n" -1)
            (map #(remove-tag-ref-in-line % bracket-tag-re bare-tag-re))
            (string/join "\n")))
@@ -381,15 +395,13 @@
           updated (->> (string/split content #"\n" -1)
                        (keep (fn [line]
                                (if-let [[_ prefix value] (re-find tags-line-re line)]
-                                 (let [remaining (->> (string/split value #",")
-                                                      (map string/trim)
-                                                      (remove string/blank?)
+                                 (let [remaining (->> (split-tags-value value)
                                                       (remove #(tag-item-matches? % target-lc)))]
                                    (when (seq remaining)
                                      (str prefix (string/join ", " remaining))))
                                  line)))
                        (string/join "\n"))]
-      (if (= :org format)
+      (if (and (= :org format) (not= updated content))
         (-> updated
             (property/remove-empty-properties)
             (string/replace #"\n+$" ""))
@@ -448,6 +460,25 @@
        properties))
     properties))
 
+(defn- remove-page-ref-from-properties-text-values
+  [props-text-values page-name format]
+  (if (and (map? props-text-values) (not (string/blank? page-name)))
+    (let [target-lc (util/page-name-sanity-lc page-name)]
+      (reduce-kv
+       (fn [acc k v]
+         (if (string? v)
+           (if (= k :tags)
+             (let [remaining (->> (split-tags-value v)
+                                  (remove #(tag-item-matches? % target-lc)))]
+               (if (seq remaining)
+                 (assoc acc k (string/join ", " remaining))
+                 acc))
+             (assoc acc k (remove-page-refs-from-content v page-name format)))
+           (assoc acc k v)))
+       {}
+       props-text-values))
+    props-text-values))
+
 (defn favorited?
   [page-name]
   (let [favorites (->> (:favorites (state/get-config))
@@ -487,6 +518,80 @@
         (unfavorite-page! page-name)
         (favorite-page! page-name)))))
 
+(defn- entity-properties-tx
+  [eid properties' props-changed? props-text' props-text-changed? properties-order]
+  (cond-> []
+    (and props-changed? (seq properties'))
+    (conj (cond-> {:db/id eid
+                   :block/properties properties'}
+            properties-order
+            (assoc :block/properties-order
+                   (vec (filter #(contains? properties' %) properties-order)))))
+
+    (and props-changed? (empty? properties'))
+    (into (cond-> [[:db/retract eid :block/properties]]
+            properties-order
+            (conj [:db/retract eid :block/properties-order])))
+
+    (and props-text-changed? (seq props-text'))
+    (conj {:db/id eid
+           :block/properties-text-values props-text'})
+
+    (and props-text-changed? (empty? props-text'))
+    (conj [:db/retract eid :block/properties-text-values])))
+
+(defn- remove-page-refs-block-tx
+  [block page-id page-name page-sync-ops]
+  (let [{:db/keys [id]
+         :block/keys [uuid content properties properties-order
+                      properties-text-values format pre-block?]} block
+        ref-page-id (:db/id (:block/page block))
+        content' (remove-page-refs-from-content content page-name format)
+        properties' (remove-page-ref-from-properties properties page-name format)
+        props-text' (remove-page-ref-from-properties-text-values properties-text-values page-name format)
+        content-changed? (not= content' content)
+        props-changed? (not= properties' properties)
+        props-text-changed? (not= props-text' properties-text-values)]
+    (when (or content-changed? props-changed? props-text-changed?)
+      (if (and pre-block? (string/blank? content'))
+        (do
+          (when ref-page-id
+            (swap! page-sync-ops assoc ref-page-id :delete-blocks))
+          (let [left-id (or (:db/id (:block/left block)) ref-page-id)
+                relink-tx (when left-id
+                            (mapv (fn [right-block]
+                                    {:db/id (:db/id right-block)
+                                     :block/left left-id})
+                                  (:block/_left block)))
+                page-props-tx (when ref-page-id
+                                (cond-> (entity-properties-tx ref-page-id properties' true props-text' true nil)
+                                  (some #(= page-id (:db/id %)) (:block/tags (:block/page block)))
+                                  (conj [:db/retract ref-page-id :block/tags page-id])))]
+            (concat relink-tx
+                    page-props-tx
+                    [[:db.fn/retractEntity id]])))
+        (do
+          (when ref-page-id
+            (swap! page-sync-ops update ref-page-id #(or % nil)))
+          (let [block-tx (cond-> [[:db/retract id :block/refs page-id]]
+                           (some #(= page-id (:db/id %)) (:block/tags block))
+                           (conj [:db/retract id :block/tags page-id])
+
+                           content-changed?
+                           (conj {:block/uuid uuid
+                                  :block/content content'})
+
+                           true
+                           (into (entity-properties-tx id properties' props-changed?
+                                                       props-text' props-text-changed?
+                                                       (or properties-order (keys properties')))))
+                page-props-tx (when (and pre-block? ref-page-id)
+                                (cond-> (entity-properties-tx ref-page-id properties' props-changed?
+                                                              props-text' props-text-changed? nil)
+                                  (some #(= page-id (:db/id %)) (:block/tags (:block/page block)))
+                                  (conj [:db/retract ref-page-id :block/tags page-id])))]
+            (concat block-tx page-props-tx)))))))
+
 (defn- remove-page-refs!
   [repo page]
   (when-let [page-id (:db/id page)]
@@ -495,40 +600,19 @@
                                   (filter :block/uuid (:block/_tags page)))
                           (distinct)
                           (remove #(= page-id (:db/id (:block/page %)))))
-          page-ids (atom #{})
-          tx (mapcat
-              (fn [{:db/keys [id]
-                    :block/keys [uuid content properties properties-order format]
-                    :as block}]
-                (let [content' (remove-page-refs-from-content content page-name format)
-                      properties' (remove-page-ref-from-properties properties page-name format)
-                      content-changed? (not= content' content)
-                      props-changed? (not= properties' properties)]
-                  (when (or content-changed? props-changed?)
-                    (when-let [ref-page-id (:db/id (:block/page block))]
-                      (swap! page-ids conj {:db/id ref-page-id}))
-                    (cond-> [[:db/retract id :block/refs page-id]]
-                      (some #(= page-id (:db/id %)) (:block/tags block))
-                      (conj [:db/retract id :block/tags page-id])
-
-                      content-changed?
-                      (conj {:block/uuid uuid
-                             :block/content content'})
-
-                      (and props-changed? (seq properties'))
-                      (conj {:block/uuid uuid
-                             :block/properties properties'
-                             :block/properties-order (vec (filter #(contains? properties' %)
-                                                                  (or properties-order (keys properties'))))})
-
-                      (and props-changed? (empty? properties'))
-                      (into [[:db/retract id :block/properties]
-                             [:db/retract id :block/properties-order]])))))
-              ref-blocks)]
+          path-ref-tx (->> (:block/_path-refs page)
+                           (remove #(= page-id (:db/id (:block/page %))))
+                           (mapv (fn [b] [:db/retract (:db/id b) :block/path-refs page-id])))
+          page-sync-ops (atom {})
+          block-tx (mapcat #(remove-page-refs-block-tx % page-id page-name page-sync-ops)
+                           ref-blocks)
+          tx (vec (concat block-tx path-ref-tx))]
       (when (seq tx)
-        (db/transact! repo (vec tx))
-        (doseq [ref-page @page-ids]
-          (outliner-file/sync-to-file ref-page))))))
+        (db/transact! repo tx)
+        (doseq [[ref-page-id op] @page-sync-ops]
+          (if op
+            (outliner-file/sync-to-file {:db/id ref-page-id} op)
+            (outliner-file/sync-to-file {:db/id ref-page-id})))))))
 
 (defn delete!
   [page-name ok-handler & {:keys [delete-file? remove-refs?]
