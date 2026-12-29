@@ -41,6 +41,9 @@
            (fs-ts/stat->timestamps {:mtime 1700000500000})))
     (is (= {:file/created-at 1700000500000
             :file/last-modified-at 1700000500000}
+           (fs-ts/stat->timestamps {:last-modified-at 1700000500000})))
+    (is (= {:file/created-at 1700000500000
+            :file/last-modified-at 1700000500000}
            (fs-ts/stat->timestamps #js {:lastModified 1700000500000})))
     (is (= {:file/created-at 1700000000000
             :file/last-modified-at 1700000500000}

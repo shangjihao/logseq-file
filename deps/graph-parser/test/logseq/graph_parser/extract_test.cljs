@@ -176,3 +176,14 @@
         (is (pos-int? (:file/created-at file)))
         (is (pos-int? (:block/created-at page)))
         (is (pos-int? (:block/updated-at page)))))))
+
+(deftest parse-file-self-referencing-page-keeps-file-timestamps
+  (let [conn (d/create-conn schema/schema)
+        created-at 1700000000000
+        updated-at 1700000500000]
+    (graph-parser/parse-file conn "pages/foo.md" "- see [[Foo]]"
+                             {:file/created-at created-at
+                              :file/last-modified-at updated-at})
+    (let [page (d/entity @conn [:block/name "foo"])]
+      (is (= created-at (:block/created-at page)))
+      (is (= updated-at (:block/updated-at page))))))

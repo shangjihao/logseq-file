@@ -34,6 +34,7 @@
   [stat]
   (let [mtime (or (normalize-timestamp (read-stat-field stat :mtimeMs "mtimeMs"))
                   (normalize-timestamp (read-stat-field stat :mtime "mtime"))
+                  (normalize-timestamp (read-stat-field stat :last-modified-at "last-modified-at"))
                   (normalize-timestamp (read-stat-field stat :lastModified "lastModified")))
         birthtime (or (normalize-timestamp (read-stat-field stat :birthtimeMs "birthtimeMs"))
                       (normalize-timestamp (read-stat-field stat :birthtime "birthtime")))]

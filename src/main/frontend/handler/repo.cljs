@@ -180,6 +180,29 @@
 (def ^:private parse-batch-size 500)
 (def ^:private ui-yield-interval-ms 500)
 
+(defn strip-seen-page-ref-timestamps
+  "Remove :block/created-at and :block/updated-at from non-file page ref maps
+   (including nested :block/refs and :block/path-refs on blocks) whose :block/name
+   was already parsed from a file in the current batch, preventing later ref-pages
+   from overwriting earlier file-backed timestamps."
+  [seen-page-names tx-items]
+  (let [strip-ref (fn [item]
+                    (if (and (map? item)
+                             (not (:block/file item))
+                             (contains? seen-page-names (:block/name item)))
+                      (dissoc item :block/created-at :block/updated-at)
+                      item))]
+    (map (fn [item]
+           (if (map? item)
+             (cond-> (strip-ref item)
+               (seq (:block/refs item))
+               (update :block/refs #(mapv strip-ref %))
+
+               (seq (:block/path-refs item))
+               (update :block/path-refs #(mapv strip-ref %)))
+             item))
+         tx-items)))
+
 (defn- parse-files-and-create-default-files-inner!
   [repo-url files delete-files delete-blocks re-render? re-render-opts opts]
   (let [supported-files (graph-parser/filter-files files)
@@ -256,7 +279,7 @@
                                                          :status :warning
                                                          :clear? false}])
                                      tx)
-                      :else (into tx result))
+                      :else (into tx (strip-seen-page-ref-timestamps @*page-names result)))
                 _ (when (and page-name (not page-exists?))
                     (swap! *page-names conj page-name)
                     (swap! *page-name->path assoc page-name (:file/path file)))

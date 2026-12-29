@@ -178,10 +178,16 @@
           blocks (map (fn [block]
                         (if (contains? #{"macro"} (:block/type block))
                           block
-                          (let [block-ref-pages (seq (:block/refs block))
+                          (let [strip-self-ts (fn [ref]
+                                                (if (and (map? ref) (= page-name (:block/name ref)))
+                                                  (dissoc ref :block/created-at :block/updated-at)
+                                                  ref))
+                                block-ref-pages (some->> (seq (:block/refs block))
+                                                         (map strip-self-ts))
                                 page-lookup-ref [:block/name page-name]
                                 block-path-ref-pages (->> (cons page-lookup-ref (seq (:block/path-refs block)))
-                                                          (remove nil?))]
+                                                          (remove nil?)
+                                                          (map strip-self-ts))]
                             (when block-ref-pages
                               (swap! ref-pages set/union (set block-ref-pages)))
                             (-> block
@@ -306,5 +312,5 @@
     (->> (concat pages ref-pages)
          (group-by :block/name)
          vals
-         (map (partial apply merge))
+         (map #(apply merge (reverse %)))
          (with-block-uuid))))

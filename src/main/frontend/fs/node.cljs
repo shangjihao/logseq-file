@@ -24,6 +24,9 @@
     (if skip-compare?
       (p/catch
        (p/let [result (ipc/ipc "writeFile" repo file-fpath content)]
+         (when (and (not (string/blank? repo)) (some? dir))
+           (let [{:file/keys [created-at last-modified-at]} (fs-ts/stat->timestamps result)]
+             (db/set-file-timestamps! repo rpath created-at last-modified-at)))
          (when ok-handler
            (ok-handler repo rpath result)))
        (fn [error]
