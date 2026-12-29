@@ -4,6 +4,7 @@
             [electron.ipc :as ipc]
             [frontend.search.db :as search-db]
             [frontend.search.protocol :as protocol]
+            [frontend.util.perf :as perf]
             [promesa.core :as p]
             [frontend.state :as state]))
 
@@ -25,9 +26,16 @@
                 {:block/uuid uuid
                  :block/snippet snippet})) result)))
   (rebuild-blocks-indice! [_this]
-    (let [blocks-indice (search-db/build-blocks-indice repo)
-          pages-indice  (search-db/build-pages-indice repo)]
-      (ipc/ipc "rebuild-indice" repo blocks-indice pages-indice)))
+    (let [t0 (perf/now-ms)
+          blocks-indice (search-db/build-blocks-indice repo)
+          t1 (perf/now-ms)
+          _ (perf/record-duration! repo :search/build-blocks-js (- t1 t0))
+          pages-indice (search-db/build-pages-indice repo)
+          t2 (perf/now-ms)
+          _ (perf/record-duration! repo :search/build-pages-js (- t2 t1))]
+      (-> (ipc/ipc "rebuild-indice" repo blocks-indice pages-indice)
+          (p/finally (fn [& _]
+                       (perf/record-duration! repo :search/ipc-rebuild (- (perf/now-ms) t2)))))))
   (transact-blocks! [_this data]
     (ipc/ipc "transact-blocks" repo (bean/->js data)))
   (truncate-blocks! [_this]

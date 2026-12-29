@@ -1494,10 +1494,19 @@ independent of format as format specific heading characters are stripped"
 (defn get-all-block-contents
   []
   (when-let [db (conn/get-db)]
-    (->> (d/datoms db :avet :block/uuid)
-         (map :v)
-         (map get-single-block-contents)
-         (remove nil?))))
+    (into []
+          (keep (fn [datom]
+                  (let [eid (:e datom)
+                        e (d/entity db eid)]
+                    (when-not (:block/name e)
+                      (let [content (:block/content e)]
+                        (when-not (string/blank? content)
+                          {:db/id eid
+                           :block/uuid (:v datom)
+                           :block/page (:db/id (:block/page e))
+                           :block/content content
+                           :block/format (:block/format e)}))))))
+          (d/datoms db :avet :block/uuid))))
 
 (defn get-all-block-avets
   []
