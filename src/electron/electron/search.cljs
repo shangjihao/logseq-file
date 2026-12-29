@@ -241,18 +241,58 @@
     (catch :default e
       (logger/error "Search blocks failed: " (str e)))))
 
+(defn- quote-fts5-term
+  [term]
+  (let [t (string/trim (or term ""))]
+    (when-not (string/blank? t)
+      (let [prefix? (and (> (count t) 1) (string/ends-with? t "*"))
+            body (if prefix? (subs t 0 (dec (count t))) t)
+            escaped (string/replace body "\"" "\"\"")]
+        (str "\"" escaped "\"" (when prefix? "*"))))))
+
+(defn- build-fts5-query
+  [tokens allow-ops?]
+  (let [ops #{"AND" "OR" "NOT"}
+        n (count tokens)]
+    (->> (map-indexed
+          (fn [idx tok]
+            (if (and allow-ops?
+                     (contains? ops tok)
+                     (pos? idx)
+                     (< idx (dec n))
+                     (not (contains? ops (nth tokens (dec idx))))
+                     (not (contains? ops (nth tokens (inc idx)))))
+              tok
+              (quote-fts5-term tok)))
+          tokens)
+         (remove nil?)
+         (string/join " "))))
+
 (defn- get-match-inputs
   [q]
-  (let [match-input (-> q
+  (let [trimmed (string/trim (or q ""))
+        match-input (-> trimmed
                         (string/replace " and " " AND ")
                         (string/replace " & " " AND ")
                         (string/replace " or " " OR ")
                         (string/replace " | " " OR ")
-                        (string/replace " not " " NOT "))]
-    (if (not= q match-input)
-      [(string/replace match-input "," "")]
-      [q
-       (str "\"" match-input "\"")])))
+                        (string/replace " not " " NOT "))
+        has-ops? (not= trimmed match-input)]
+    (if has-ops?
+      (let [tokens (->> (string/split (string/replace match-input "," " ") #"\s+")
+                        (remove string/blank?)
+                        (vec))
+            q-str (build-fts5-query tokens true)]
+        (if (string/blank? q-str) [] [q-str]))
+      (let [tokens (->> (string/split trimmed #"\s+")
+                        (remove string/blank?)
+                        (vec))
+            tokenized (build-fts5-query tokens false)
+            phrase (quote-fts5-term trimmed)]
+        (->> [tokenized phrase]
+             (remove string/blank?)
+             (distinct)
+             (vec))))))
 
 (defn distinct-by
   [f col]
