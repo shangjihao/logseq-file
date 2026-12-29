@@ -92,9 +92,9 @@
   (let [key (datascript-db repo)
         db (get-db repo)]
     (when db
-      (let [t-ser (perf/now-ms)
+      (let [t-serialize (perf/now-ms)
             db-str (if db (db->string db) "")
-            _ (perf/record-duration! repo :db/persist-serialize (- (perf/now-ms) t-ser))
+            _ (perf/record-duration! repo :db/persist-serialize (- (perf/now-ms) t-serialize))
             t-write (perf/now-ms)]
         (p/let [_ (db-persist/save-graph! key db-str)]
           (perf/record-duration! repo :db/persist-write (- (perf/now-ms) t-write)))))))
