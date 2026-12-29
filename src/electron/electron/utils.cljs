@@ -286,4 +286,7 @@
   (let [stat (fs/statSync path)]
     {:size (.-size stat)
      :mtime (.-mtime stat)
-     :ctime (.-ctime stat)}))
+     :mtimeMs (.-mtimeMs stat)
+     :ctime (.-ctime stat)
+     :birthtime (.-birthtime stat)
+     :birthtimeMs (.-birthtimeMs stat)}))
