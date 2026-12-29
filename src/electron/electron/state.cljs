@@ -14,6 +14,12 @@
          ;; window -> current graph
          :window/graph {}
 
+         ;; sticky-note key -> BrowserWindow
+         :window/sticky-notes {}
+
+         ;; BrowserWindow -> {:key string :graph-dir string :repo string :page-name string}
+         :window/sticky-note-meta {}
+
          ;; job to do when persistGraph is done on renderer
          :window/once-persist-done nil
 
@@ -98,6 +104,51 @@
     path)
   )
 
+(defn register-sticky-note!
+  [window key graph-dir repo page-name]
+  (swap! state (fn [s]
+                 (-> s
+                     (assoc-in [:window/sticky-notes key] window)
+                     (assoc-in [:window/sticky-note-meta window]
+                               {:key key
+                                :graph-dir graph-dir
+                                :repo repo
+                                :page-name page-name})))))
+
+(defn unregister-sticky-note!
+  [window]
+  (swap! state (fn [s]
+                 (let [k (get-in s [:window/sticky-note-meta window :key])]
+                   (cond-> (medley/dissoc-in s [:window/sticky-note-meta window])
+                     (and k (= window (get-in s [:window/sticky-notes k])))
+                     (medley/dissoc-in [:window/sticky-notes k]))))))
+
+(defn get-sticky-note-window
+  [key]
+  (get-in @state [:window/sticky-notes key]))
+
+(defn sticky-note-window?
+  [window]
+  (contains? (:window/sticky-note-meta @state) window))
+
+(defn get-sticky-note-count
+  []
+  (count (:window/sticky-note-meta @state)))
+
+(defn update-sticky-note-page!
+  [window new-key new-page-name]
+  (swap! state (fn [s]
+                 (if-let [meta (get-in s [:window/sticky-note-meta window])]
+                   (let [old-key (:key meta)]
+                     (-> s
+                         (cond-> (and old-key (= window (get-in s [:window/sticky-notes old-key])))
+                           (medley/dissoc-in [:window/sticky-notes old-key]))
+                         (assoc-in [:window/sticky-notes new-key] window)
+                         (assoc-in [:window/sticky-note-meta window]
+                                   (assoc meta :key new-key :page-name new-page-name))))
+                   s))))
+
 (defn close-window!
   [window]
+  (unregister-sticky-note! window)
   (swap! state medley/dissoc-in [:window/graph window]))

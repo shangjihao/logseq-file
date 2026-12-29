@@ -324,8 +324,9 @@
     (.preventDefault e)
 
     (let [windows (win/get-all-windows)
+          non-sticky-windows (remove state/sticky-note-window? windows)
           window @*win
-          multiple-windows? (> (count windows) 1)]
+          multiple-windows? (> (count non-sticky-windows) 1)]
       (cond
         (or multiple-windows? (not mac?) @win/*quitting?)
         (when window

@@ -8,6 +8,7 @@
             ["path" :as node-path]
             ["url" :as URL]
             [electron.state :as state]
+            ["/electron/utils" :as js-utils]
             [cljs-bean.core :as bean]
             [clojure.core.async :as async]
             [clojure.string :as string]))
@@ -128,11 +129,58 @@
   (.focus win)
   (.setVisibleOnAllWorkspaces win false))
 
+(defn create-sticky-note-window!
+  [repo page-name]
+  (let [url        (js-utils/buildStickyNoteUrl MAIN_WINDOW_ENTRY repo page-name)
+        offset     (* 28 (mod (state/get-sticky-note-count) 8))
+        focused    (.getFocusedWindow BrowserWindow)
+        pos-opts   (when (and focused (not (.isDestroyed focused)))
+                     (let [bounds (.getBounds focused)]
+                       {:x (+ (.-x bounds) 40 offset)
+                        :y (+ (.-y bounds) 40 offset)}))
+        win-opts   (cond->
+                    {:backgroundColor "#fff"
+                     :width           460
+                     :height          580
+                     :minWidth        320
+                     :minHeight       280
+                     :frame           false
+                     :autoHideMenuBar true
+                     :show            false
+                     :webPreferences
+                     {:plugins                 true
+                      :nodeIntegration         false
+                      :nodeIntegrationInWorker false
+                      :nativeWindowOpen        true
+                      :sandbox                 false
+                      :webSecurity             (not dev?)
+                      :contextIsolation        true
+                      :spellcheck              ((fnil identity true) (cfgs/get-item :spell-check))
+                      :enableBlinkFeatures     'OverlayScrollbars'
+                      :preload                 (node-path/join js/__dirname "js/preload.js")}}
+
+                     pos-opts
+                     (merge pos-opts)
+
+                     linux?
+                     (assoc :icon (node-path/join js/__dirname "icons/logseq.png")))
+        win        (BrowserWindow. (clj->js win-opts))]
+    (.loadURL win url)
+    win))
+
 (defn get-graph-all-windows
   [graph-path] ;; graph-path == dir
   (->> (group-by second (:window/graph @state/state))
        (#(get % graph-path))
        (map first)))
+
+(defn get-graph-main-windows
+  [graph-path]
+  (->> (get-graph-all-windows graph-path)
+       (filter (fn [^js window]
+                 (and window
+                      (not (.isDestroyed window))
+                      (not (state/sticky-note-window? window)))))))
 
 (defn graph-has-other-windows? [win dir]
   (let [windows (get-graph-all-windows dir)]
