@@ -332,42 +332,55 @@
        (map string/trim)
        (remove string/blank?)))
 
+(defn- remove-pattern-in-line
+  [line patterns]
+  (if-let [[_ indent body cr] (re-find #"^([ \t]*)([^\r\n]*?)(\r?)$" line)]
+    (let [body' (reduce (fn [s [re f]]
+                          (if re (string/replace s re f) s))
+                        body
+                        patterns)]
+      (if (= body body')
+        line
+        (let [cleaned (-> body'
+                          (string/replace #"[ \t]{2,}" " ")
+                          (string/replace #"^[ \t]+|[ \t]+$" ""))]
+          (if (string/blank? cleaned)
+            ""
+            (str indent cleaned cr)))))
+    line))
+
 (defn unlink-page-ref
-  "Replace [[page-name]] (and Org file links to page-name) with plain text,
-   preserving the written casing inside brackets."
+  "Replace [[page-name]], [label]([[page-name]]), {{embed [[page-name]]}},
+   and Markdown/Org file links to page-name with plain text (or empty for embed),
+   preserving the written casing or link label."
   [content page-name]
   (if (and (string? content) (not (string/blank? page-name)))
     (let [trimmed (string/trim page-name)
-          org-name (if (string/includes? trimmed "/")
-                     (string/replace trimmed "/" ".")
-                     trimmed)
+          escaped (escape-regex trimmed)
+          file-name (if (string/includes? trimmed "/")
+                      (string/replace trimmed "/" ".")
+                      trimmed)
+          escaped-file (escape-regex file-name)
+          embed-pattern (re-pattern (str "(?i)\\{\\{embed\\s+\\[\\[" escaped "\\]\\]\\}\\}"))
+          md-page-link-pattern (re-pattern (str "(?i)\\[([^\\]]+)\\]\\(\\[\\[" escaped "\\]\\]\\)"))
+          md-file-link-pattern (re-pattern
+                                (str "(?i)\\[([^\\]]+)\\]\\(file:(?:[^)\\s]*/)?"
+                                     escaped-file
+                                     "\\.(?:md|markdown)\\)"))
           org-pattern (re-pattern
                        (str "(?i)\\[\\[file:(?:[^\\]]*/)?"
-                            (escape-regex org-name)
+                            escaped-file
                             "\\.org\\]\\[([^\\]]*)\\]\\]"))
-          ref-pattern (re-pattern
-                       (str "(?i)\\[\\[("
-                            (escape-regex trimmed)
-                            ")\\]\\]"))]
-      (-> content
+          ref-pattern (re-pattern (str "(?i)\\[\\[(" escaped ")\\]\\]"))
+          without-embeds (->> (string/split content #"\n" -1)
+                              (map #(remove-pattern-in-line % [[embed-pattern (constantly "")]]))
+                              (string/join "\n"))]
+      (-> without-embeds
+          (string/replace md-page-link-pattern (fn [[_ label]] label))
+          (string/replace md-file-link-pattern (fn [[_ label]] label))
           (string/replace org-pattern (fn [[_ label]] label))
           (string/replace ref-pattern (fn [[_ matched-name]] matched-name))))
     content))
-
-(defn- remove-tag-ref-in-line
-  [line bracket-tag-re bare-tag-re]
-  (let [[_ indent body] (re-find #"^([ \t]*)(.*)$" line)
-        body' (cond-> (string/replace body bracket-tag-re (fn [[_ lhs]] lhs))
-                bare-tag-re
-                (string/replace bare-tag-re (fn [[_ lhs]] lhs)))]
-    (if (= body body')
-      line
-      (let [cleaned (-> body'
-                        (string/replace #"[ \t]{2,}" " ")
-                        (string/replace #"^[ \t]+|[ \t]+$" ""))]
-        (if (string/blank? cleaned)
-          ""
-          (str indent cleaned))))))
 
 (defn remove-tag-ref
   "Remove #[[page-name]] and #page-name hashtags from content, collapsing
@@ -378,9 +391,11 @@
           escaped (escape-regex trimmed)
           bracket-tag-re (re-pattern (str "(?i)(^|[^a-zA-Z0-9_])#\\[\\[" escaped "\\]\\]"))
           bare-tag-re (when-not (re-find #"[\s\t]" trimmed)
-                        (re-pattern (str "(?i)(^|[ \\t])#" escaped "(?=[,\\.]*($|[ \\t]))")))]
+                        (re-pattern (str "(?i)(^|[ \\t])#" escaped "(?=[,\\.]*($|[ \\t]))")))
+          patterns [[bracket-tag-re (fn [[_ lhs]] lhs)]
+                    [bare-tag-re (fn [[_ lhs]] lhs)]]]
       (->> (string/split content #"\n" -1)
-           (map #(remove-tag-ref-in-line % bracket-tag-re bare-tag-re))
+           (map #(remove-pattern-in-line % patterns))
            (string/join "\n")))
     content))
 
@@ -391,20 +406,21 @@
   [content page-name format]
   (if (and (string? content) (not (string/blank? page-name)))
     (let [target-lc (util/page-name-sanity-lc page-name)
-          tags-line-re #"(?i)^(\s*(?:tags::|:tags:|#\+tags:)\s*)(.*)$"
+          tags-line-re #"(?i)^(\s*(?:tags::|:tags:|#\+tags:)\s*)([^\r\n]*?)(\r?)$"
           updated (->> (string/split content #"\n" -1)
                        (keep (fn [line]
-                               (if-let [[_ prefix value] (re-find tags-line-re line)]
+                               (if-let [[_ prefix value cr] (re-find tags-line-re line)]
                                  (let [remaining (->> (split-tags-value value)
                                                       (remove #(tag-item-matches? % target-lc)))]
                                    (when (seq remaining)
-                                     (str prefix (string/join ", " remaining))))
+                                     (str prefix (string/join ", " remaining) cr)))
                                  line)))
                        (string/join "\n"))]
       (if (and (= :org format) (not= updated content))
         (-> updated
+            (string/replace #":PROPERTIES:\r?\n+:END:\r?\n*" "")
             (property/remove-empty-properties)
-            (string/replace #"\n+$" ""))
+            (string/replace #"[\r\n]+$" ""))
         updated))
     content))
 

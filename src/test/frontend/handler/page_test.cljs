@@ -152,7 +152,14 @@
     "See [[file:./pages/myfoo.org][myfoo]]"
     ["cost [[$100]] and [[a^b]] and [[foo\\]]" "$100"] "cost $100 and [[a^b]] and [[foo\\]]"
     ["cost [[$100]] and [[a^b]] and [[foo\\]]" "a^b"] "cost [[$100]] and a^b and [[foo\\]]"
-    ["cost [[$100]] and [[a^b]] and [[foo\\]]" "foo\\"] "cost [[$100]] and [[a^b]] and foo\\"))
+    ["cost [[$100]] and [[a^b]] and [[foo\\]]" "foo\\"] "cost [[$100]] and [[a^b]] and foo\\"
+    ["See [my label]([[Old Note]]) here" "Old Note"] "See my label here"
+    ["See [Old Note]([[Old Note]]) here" "old note"] "See Old Note here"
+    ["{{embed [[Old Note]]}}" "Old Note"] ""
+    ["before {{embed [[Old Note]]}} after" "Old Note"] "before after"
+    ["See [Old Note](file:./pages/Old Note.md) here" "Old Note"] "See Old Note here"
+    ["See [Custom](file:../pages/logseq.foo.md) here" "logseq/foo"] "See Custom here"
+    ["See [myfoo](file:./pages/myfoo.md) here" "foo"] "See [myfoo](file:./pages/myfoo.md) here"))
 
 (deftest test-remove-tag-ref
   (are [x y] (= (let [[content page-name] x]
@@ -168,6 +175,8 @@
     ["hello #foo world" "foo"] "hello world"
     ["#foo #foobar bar#foo" "foo"] "#foobar bar#foo"
     ["line1 #[[foo]]\nline2" "foo"] "line1\nline2"
+    ["line1 #[[foo]]\r\nline2\r\n" "foo"] "line1\r\nline2\r\n"
+    ["hello #foo\r\nworld" "foo"] "hello\r\nworld"
     ["两份健康 #中文 看来" "中文"] "两份健康 看来"
     ["两份健康 #[[旧笔记]] 看来" "旧笔记"] "两份健康 看来"
     ["see #Old Note here" "Old Note"] "see #Old Note here"
@@ -180,6 +189,9 @@
                   (page-handler/remove-tags-property-ref content page-name format))
                 y)
     ["tags:: [[旧笔记]]" "旧笔记" :markdown] ""
+    ["tags:: [[旧笔记]]\r\n" "旧笔记" :markdown] ""
+    ["title:: A\r\ntags:: [[旧笔记]]\r\nauthor:: B" "旧笔记" :markdown] "title:: A\r\nauthor:: B"
+    ["tags:: [[A]], [[旧笔记]], [[B]]\r\n" "旧笔记" :markdown] "tags:: [[A]], [[B]]\r\n"
     ["title:: A\ntags:: [[旧笔记]]\nauthor:: B" "旧笔记" :markdown] "title:: A\nauthor:: B"
     ["tags:: [[A]], [[旧笔记]], [[B]]" "旧笔记" :markdown] "tags:: [[A]], [[B]]"
     ["tags:: [[旧笔记]], [[B]]" "旧笔记" :markdown] "tags:: [[B]]"
@@ -206,7 +218,10 @@
     "related:: 旧笔记\ntext"
 
     ["(#[[OldNote]]) （#[[OldNote]]）" "OldNote" :markdown]
-    "() （）"))
+    "() （）"
+
+    ["tags:: [[Old Note]]\r\nsee [lbl]([[Old Note]]) and {{embed [[Old Note]]}}\r\n" "Old Note" :markdown]
+    "see lbl and\r\n"))
 
 (deftest test-remove-page-ref-from-properties
   (are [x y] (= (let [[props page-name format] x]
