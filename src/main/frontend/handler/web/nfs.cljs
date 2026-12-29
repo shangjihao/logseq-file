@@ -17,6 +17,7 @@
             [frontend.state :as state]
             [frontend.util :as util]
             [frontend.util.fs :as util-fs]
+            [frontend.util.perf :as perf]
             [goog.object :as gobj]
             [lambdaisland.glogi :as log]
             [logseq.common.config :as common-config]
@@ -219,10 +220,13 @@
                                                   (:file/last-modified-at file)))
                                               new-files))
         get-file-f (fn [path files] (some #(when (= (:file/path %) path) %) files))
+        t-diff (perf/now-ms)
         {:keys [added modified deleted]} (compute-diffs old-files new-files)
+        _ (perf/record-duration! repo :nfs/compute-diffs (- (perf/now-ms) t-diff))
         ;; Use the same labels as isomorphic-git
         rename-f (fn [typ col] (mapv (fn [file] {:type typ :path file :last-modified-at (get-last-modified-at file)}) col))
-        added-or-modified (set (concat added modified))]
+        added-or-modified (set (concat added modified))
+        t-lookup (perf/now-ms)]
     (-> (p/all (map (fn [path]
                       (when-let [file (get-file-f path new-files)]
                         (p/let [content (if nfs?
@@ -230,7 +234,9 @@
                                           (:file/content file))]
                           (assoc file :file/content content)))) added-or-modified))
         (p/then (fn [result]
-                  (let [files (map #(dissoc % :file/file :file/handle) result)
+                  (perf/record-duration! repo :nfs/lookup-and-read (- (perf/now-ms) t-lookup))
+                  (let [t-build (perf/now-ms)
+                        files (map #(dissoc % :file/file :file/handle) result)
                         [modified-files modified] (if re-index?
                                                     [files (set modified)]
                                                     (let [modified-files (filter (fn [file] (contains? added-or-modified (:file/path file))) files)]
@@ -239,6 +245,7 @@
                                (rename-f "remove" deleted)
                                (rename-f "add" added)
                                (rename-f "modify" modified))]
+                    (perf/record-duration! repo :nfs/build-diffs (- (perf/now-ms) t-build))
                     (when (or (and (seq diffs) (seq modified-files))
                               (seq diffs))
                       (-> (repo-handler/load-repo-to-db! repo
@@ -274,14 +281,21 @@
        (p/let [handle (when-not electron? (idb/get-item handle-path))]
          (when (or handle electron? mobile-native?)
            (p/let [_ (when nfs? (nfs/verify-permission repo true))
+                   t-get-files (perf/now-ms)
                    local-files-result (fs/get-files repo-dir)
+                   _ (perf/record-duration! repo :fs/get-files (- (perf/now-ms) t-get-files))
+                   _ (perf/record-meta! repo :raw-files (count (:files local-files-result)))
                    _ (when (config/global-config-enabled?)
                        ;; reload global config into state
                        (global-config-handler/restore-global-config!))
+                   t-filter (perf/now-ms)
                    new-files (-> (->db-files (:files local-files-result) nfs?)
-                                 (remove-ignore-files repo-dir nfs?))]
+                                 (remove-ignore-files repo-dir nfs?))
+                   _ (perf/record-duration! repo :fs/filter-ignore (- (perf/now-ms) t-filter))
+                   _ (perf/record-meta! repo :filtered-files (count new-files))]
              (handle-diffs! repo nfs? old-files new-files re-index? ok-handler))))
        (p/catch (fn [error]
+                  (perf/finish-session! repo)
                   (log/error :nfs/load-files-error repo)
                   (log/error :exception error)))
        (p/finally (fn [_]
@@ -293,6 +307,7 @@
                      (ok-handler)
                      (state/set-nfs-refreshing! false))]
     (when repo
+      (perf/start-session! repo :re-index)
       (state/set-nfs-refreshing! true)
       (search/reset-indice! repo)
       (db/remove-conn! repo)

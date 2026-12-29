@@ -20,6 +20,7 @@
             [frontend.state :as state]
             [frontend.util :as util]
             [frontend.util.fs :as util-fs]
+            [frontend.util.perf :as perf]
             [promesa.core :as p]
             [shadow.resource :as rc]
             [frontend.db.persist :as db-persist]
@@ -183,7 +184,9 @@
         large-graph? (> total 1000)
         *page-names (atom #{})
         *page-name->path (atom {})
-        *extracted-block-ids (atom #{})]
+        *extracted-block-ids (atom #{})
+        loop-t0 (perf/now-ms)]
+    (perf/record-meta! repo-url :supported-files total)
     (when (seq delete-data) (db/transact! repo-url delete-data {:delete-files? true}))
     (state/set-current-repo! repo-url)
     (state/set-parsing-state! {:total (count supported-files)})
@@ -209,7 +212,10 @@
             (state/set-parsing-state! (fn [m]
                                         (assoc m :current-parsing-file (:file/path file))))
 
-            (when yield-for-ui? (async/<! (async/timeout 1)))
+            (when yield-for-ui?
+              (let [t-yield (perf/now-ms)]
+                (async/<! (async/timeout 1))
+                (perf/record-duration! repo-url :parse/ui-yield (- (perf/now-ms) t-yield))))
 
             (let [opts' (-> (select-keys opts [:new-graph? :verbose])
                             (assoc :extracted-block-ids *extracted-block-ids))
@@ -217,7 +223,11 @@
                   opts' (if whiteboard?
                           (assoc opts' :skip-db-transact? false)
                           opts')
+                  t-parse (perf/now-ms)
                   result (parse-and-load-file! repo-url file opts')
+                  parse-ms (- (perf/now-ms) t-parse)
+                  _ (perf/record-duration! repo-url :parse/file parse-ms)
+                  _ (perf/record-slow-file! repo-url (:file/path file) parse-ms)
                   page-name (some (fn [x] (when (and (map? x) (:block/original-name x)
                                                      (= (:file/path file) (:file/path (:block/file x))))
                                             (:block/name x))) result)
@@ -238,12 +248,18 @@
                       (swap! *page-names conj page-name)
                       (swap! *page-name->path assoc page-name (:file/path file)))
                   tx' (if (or whiteboard? (zero? (rem (inc idx) 100)))
-                        (do (db/transact! repo-url tx' {:from-disk? true})
-                            [])
+                        (let [t-tx (perf/now-ms)]
+                          (db/transact! repo-url tx' {:from-disk? true})
+                          (perf/record-duration! repo-url :db/transact (- (perf/now-ms) t-tx))
+                          [])
                         tx')]
               (recur tx')))
           (do
-            (when (seq tx) (db/transact! repo-url tx {:from-disk? true}))
+            (when (seq tx)
+              (let [t-tx (perf/now-ms)]
+                (db/transact! repo-url tx {:from-disk? true})
+                (perf/record-duration! repo-url :db/transact (- (perf/now-ms) t-tx))))
+            (perf/record-duration! repo-url :parse/loop-wall (- (perf/now-ms) loop-t0))
             (after-parse repo-url re-render? re-render-opts opts graph-added-chan)))))
     graph-added-chan))
 
