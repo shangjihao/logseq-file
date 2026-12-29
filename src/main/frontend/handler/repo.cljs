@@ -144,6 +144,10 @@
                                              :re-render-root? false
                                              :from-disk? true
                                              :skip-db-transact? skip-db-transact?}
+                                            (when-let [created-at (:file/created-at file)]
+                                              {:file/created-at created-at})
+                                            (when-let [last-modified-at (:file/last-modified-at file)]
+                                              {:file/last-modified-at last-modified-at})
                                             ;; To avoid skipping the `:or` bounds for keyword destructuring
                                             (when (some? extracted-block-ids) {:extracted-block-ids extracted-block-ids})
                                             (when (some? verbose) {:verbose verbose}))))

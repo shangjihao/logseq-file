@@ -10,6 +10,7 @@
             [frontend.db.conn :as conn]
             [frontend.db.react :as react]
             [frontend.db.utils :as db-utils]
+            [frontend.fs.timestamp :as fs-ts]
             [frontend.state :as state]
             [frontend.util :as util :refer [react]]
             [frontend.util.drawer :as drawer]
@@ -222,6 +223,36 @@
                    [{:file/path path
                      :file/last-modified-at last-modified-at}]
                    {:skip-refresh? true}))))
+
+(defn set-file-timestamps!
+  "Update normalized file timestamps and sync the associated page's
+   :block/created-at and :block/updated-at if present.
+   When created-at is nil, preserves an existing page's :block/created-at
+   (falling back to last-modified-at only if the page has none)."
+  [repo path created-at last-modified-at]
+  (when (and repo path)
+    (let [created-ms (fs-ts/normalize-timestamp created-at)
+          modified-ms (fs-ts/normalize-timestamp last-modified-at)]
+      (when (or created-ms modified-ms)
+        (when-let [conn (conn/get-db repo false)]
+          (let [file-tx (cond-> {:file/path path}
+                          created-ms (assoc :file/created-at created-ms)
+                          modified-ms (assoc :file/last-modified-at modified-ms))
+                file-entity (db-utils/entity @conn [:file/path path])
+                pages (filter :block/name (:block/_file file-entity))
+                page-txs (keep (fn [page]
+                                 (let [page-created-ms (or created-ms
+                                                           (when-not (:block/created-at page)
+                                                             modified-ms))
+                                       tx (cond-> {:db/id (:db/id page)}
+                                            page-created-ms (assoc :block/created-at page-created-ms)
+                                            modified-ms (assoc :block/updated-at modified-ms))]
+                                   (when (> (count tx) 1)
+                                     tx)))
+                               pages)]
+            (d/transact! conn
+                         (into [file-tx] page-txs)
+                         {:skip-refresh? true})))))))
 
 (defn get-file-last-modified-at
   [repo path]
