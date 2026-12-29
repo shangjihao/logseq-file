@@ -27,6 +27,7 @@
             [frontend.modules.outliner.file :as outliner-file]
             [frontend.modules.outliner.tree :as outliner-tree]
             [frontend.state :as state]
+            [frontend.sticky-note :as sticky-note]
             [frontend.util :as util]
             [frontend.util.cursor :as cursor]
             [frontend.util.fs :as fs-util]
@@ -909,12 +910,19 @@
          new-name      (string/trim new-name)
          old-page-name (util/page-name-sanity-lc old-name)
          new-page-name (util/page-name-sanity-lc new-name)
-         name-changed? (not= old-name new-name)]
+         name-changed? (not= old-name new-name)
+         renaming-sticky? (and (state/sticky-note?)
+                               (= old-page-name
+                                  (some-> (state/get-sticky-note-page)
+                                          util/page-name-sanity-lc)))]
      (if (and old-name
               new-name
               (not (string/blank? new-name))
               name-changed?)
        (do
+         (when renaming-sticky?
+           (state/set-sticky-note-page! new-name)
+           (sticky-note/notify-page-renamed! repo old-name new-name))
          (cond
            (= old-page-name new-page-name)
            (rename-page-aux old-name new-name redirect?)

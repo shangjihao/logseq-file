@@ -8,6 +8,7 @@
             [frontend.modules.shortcut.config :as shortcut-config]
             [frontend.modules.shortcut.utils :as shortcut-utils]
             [frontend.state :as state]
+            [frontend.sticky-note :as sticky-note]
             [frontend.util :as util]
             [goog.events :as events]
             [goog.ui.KeyboardShortcutHandler.EventType :as EventType]
@@ -137,7 +138,8 @@
                     shortcut-map (dh/shortcut-map handler-id state) ;; required to get shortcut map dynamically
                     dispatch-fn (get shortcut-map id)]
                 ;; trigger fn
-                (when dispatch-fn
+                (when (and dispatch-fn
+                           (sticky-note/shortcut-allowed? (state/sticky-note?) id))
                   (plugin-handler/hook-lifecycle-fn! id dispatch-fn e))))
           install-id (random-uuid)
           data {install-id

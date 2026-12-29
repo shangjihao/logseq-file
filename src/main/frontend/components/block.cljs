@@ -501,25 +501,26 @@
 
 (defn open-page-ref
   [e page-name redirect-page-name page-name-in-block contents-page? _whiteboard-page?]
-  (util/stop e)
-  (when (not (util/right-click? e))
-    (cond
-      (gobj/get e "shiftKey")
-      (when-let [page-entity (db/entity [:block/name redirect-page-name])]
-        (state/sidebar-add-block!
-         (state/get-current-repo)
-         (:db/id page-entity)
-         :page))
+  (when-not (state/sticky-note?)
+    (util/stop e)
+    (when (not (util/right-click? e))
+      (cond
+        (gobj/get e "shiftKey")
+        (when-let [page-entity (db/entity [:block/name redirect-page-name])]
+          (state/sidebar-add-block!
+           (state/get-current-repo)
+           (:db/id page-entity)
+           :page))
 
-      (not= redirect-page-name page-name)
-      (route-handler/redirect-to-page! redirect-page-name)
+        (not= redirect-page-name page-name)
+        (route-handler/redirect-to-page! redirect-page-name)
 
-      :else
-      (state/pub-event! [:page/create page-name-in-block])))
-  (when (and contents-page?
-             (util/mobile?)
-             (state/get-left-sidebar-open?))
-    (ui-handler/close-left-sidebar!)))
+        :else
+        (state/pub-event! [:page/create page-name-in-block])))
+    (when (and contents-page?
+               (util/mobile?)
+               (state/get-left-sidebar-open?))
+      (ui-handler/close-left-sidebar!))))
 
 (rum/defc page-inner
   "The inner div of page reference component
@@ -860,6 +861,7 @@
                                                       :block-ref block-id})
 
                 (when (and
+                       (not (state/sticky-note?))
                        (or (gobj/get e "shiftKey")
                            (not (.. e -target (closest ".blank"))))
                        (not (util/right-click? e)))
@@ -1640,17 +1642,18 @@
 
 (defn- bullet-on-click
   [e block uuid]
-  (cond
-    (gobj/get e "shiftKey")
-    (do
-      (state/sidebar-add-block!
-       (state/get-current-repo)
-       (:db/id block)
-       :block)
-      (util/stop e))
+  (when-not (state/sticky-note?)
+    (cond
+      (gobj/get e "shiftKey")
+      (do
+        (state/sidebar-add-block!
+         (state/get-current-repo)
+         (:db/id block)
+         :block)
+        (util/stop e))
 
-    :else
-    (when uuid (route-handler/redirect-to-page! uuid))))
+      :else
+      (when uuid (route-handler/redirect-to-page! uuid)))))
 
 (rum/defc block-children < rum/reactive
   [config block children collapsed?]

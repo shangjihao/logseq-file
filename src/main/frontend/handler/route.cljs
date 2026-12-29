@@ -9,18 +9,31 @@
             [frontend.handler.search :as search-handler]
             [frontend.handler.ui :as ui-handler]
             [frontend.state :as state]
+            [frontend.sticky-note :as sticky-note]
             [frontend.util :as util]
             [frontend.extensions.pdf.utils :as pdf-utils]
             [logseq.graph-parser.text :as text]
             [reitit.frontend.easy :as rfe]
             [frontend.context.i18n :refer [t]]))
 
+(defn redirect-to-sticky-note-page!
+  "Navigate directly to the sticky-note locked page using replace-state."
+  ([]
+   (redirect-to-sticky-note-page! (state/get-sticky-note-page)))
+  ([page-name]
+   (when (and (string? page-name) (not (string/blank? page-name)))
+     (rfe/replace-state :page {:name page-name} nil))
+   nil))
+
 (defn redirect!
   "If `push` is truthy, previous page will be left in history."
   [{:keys [to path-params query-params push]
-    :or {push true}}]
-  (let [route-fn (if push rfe/push-state rfe/replace-state)]
-    (route-fn to path-params query-params))
+    :or {push true}
+    :as m}]
+  (when (or (not (state/sticky-note?))
+            (sticky-note/sticky-note-allowed-route? (state/get-sticky-note-page) m))
+    (let [route-fn (if push rfe/push-state rfe/replace-state)]
+      (route-fn to path-params query-params)))
   ;; force return nil for usage in render phase of React
   nil)
 
@@ -168,16 +181,19 @@
 
 (defn set-route-match!
   [route]
-  (let [route route]
-    (swap! state/state assoc :route-match route)
-    (update-page-title! route)
-    (update-page-label! route)
-    (if-let [anchor (get-in route [:query-params :anchor])]
-      (jump-to-anchor! anchor)
-      (js/setTimeout #(util/scroll-to (util/app-scroll-container-node)
-                                      (state/get-saved-scroll-position)
-                                      false)
-                     100))))
+  (if (and (state/sticky-note?)
+           (not (sticky-note/sticky-note-allowed-route? (state/get-sticky-note-page) route)))
+    (redirect-to-sticky-note-page!)
+    (let [route route]
+      (swap! state/state assoc :route-match route)
+      (update-page-title! route)
+      (update-page-label! route)
+      (if-let [anchor (get-in route [:query-params :anchor])]
+        (jump-to-anchor! anchor)
+        (js/setTimeout #(util/scroll-to (util/app-scroll-container-node)
+                                        (state/get-saved-scroll-position)
+                                        false)
+                       100)))))
 
 (defn go-to-search!
   [search-mode]

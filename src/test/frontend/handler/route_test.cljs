@@ -6,6 +6,7 @@
             [frontend.db :as db]
             [frontend.config :as config]
             [frontend.util :as util]
+            [reitit.frontend.easy :as rfe]
             [clojure.test :refer [deftest is use-fixtures testing]]))
 
 (use-fixtures :each {:before test-helper/start-test-db!
@@ -126,3 +127,38 @@ foo:: bar
         (route-handler/update-page-title! {:data {:name :settings} :path-params {}})
         (is (= "Settings" @captured)
             "Title is unchanged when graph name cannot be determined")))))
+
+(deftest sticky-note-redirect-lock-test
+  (testing "blocks redirects away from locked page in sticky-note mode"
+    (let [calls (atom [])
+          orig @state/state]
+      (try
+        (swap! state/state assoc
+               :ui/sticky-note? true
+               :ui/sticky-note-page "My Page")
+        (with-redefs [rfe/push-state (fn [to params q] (swap! calls conj [:push to params q]))
+                      rfe/replace-state (fn [to params q] (swap! calls conj [:replace to params q]))]
+          (route-handler/redirect! {:to :home})
+          (route-handler/redirect! {:to :page :path-params {:name "Other Page"}})
+          (is (empty? @calls))
+          (route-handler/redirect! {:to :page :path-params {:name "my page"}})
+          (is (= [[:push :page {:name "my page"} nil]] @calls)))
+        (finally
+          (reset! state/state orig))))))
+
+(deftest sticky-note-set-route-match-guard-test
+  (testing "redirects back to locked page when set-route-match! receives non-locked route"
+    (let [calls (atom [])
+          orig @state/state]
+      (try
+        (swap! state/state assoc
+               :ui/sticky-note? true
+               :ui/sticky-note-page "My Page"
+               :route-match nil)
+        (with-redefs [rfe/replace-state (fn [to params q] (swap! calls conj [:replace to params q]))]
+          (route-handler/set-route-match! {:data {:name :home} :path-params {}})
+          (is (nil? (:route-match @state/state)))
+          (is (= [[:replace :page {:name "My Page"} nil]] @calls)))
+        (finally
+          (reset! state/state orig))))))
+
