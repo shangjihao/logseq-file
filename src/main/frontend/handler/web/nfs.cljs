@@ -191,24 +191,16 @@
 
 (defn- compute-diffs
   [old-files new-files]
-  (let [ks [:file/path :file/last-modified-at :file/content]
-        ->set (fn [files ks]
-                (when (seq files)
-                  (->> files
-                       (map #(select-keys % ks))
-                       set)))
-        old-files (->set old-files ks)
-        new-files (->set new-files ks)
-        file-path-set-f (fn [col] (set (map :file/path col)))
-        get-file-f (fn [files path] (some #(when (= (:file/path %) path) %) files))
-        old-file-paths (file-path-set-f old-files)
-        new-file-paths (file-path-set-f new-files)
+  (let [old-by-path (into {} (map (juxt :file/path identity)) old-files)
+        new-by-path (into {} (map (juxt :file/path identity)) new-files)
+        old-file-paths (set (keys old-by-path))
+        new-file-paths (set (keys new-by-path))
         added (set/difference new-file-paths old-file-paths)
         deleted (set/difference old-file-paths new-file-paths)
         modified (->> (set/intersection new-file-paths old-file-paths)
                       (filter (fn [path]
-                                (not= (:file/content (get-file-f old-files path))
-                                      (:file/content (get-file-f new-files path)))))
+                                (not= (:file/content (get old-by-path path))
+                                      (:file/content (get new-by-path path)))))
                       (set))]
     (prn ::compute-diffs :added (count added) :modified (count modified) :deleted (count deleted))
     {:added    added
@@ -218,24 +210,27 @@
 (defn- handle-diffs!
   "Compute directory diffs and (re)load repo"
   [repo nfs? old-files new-files re-index? ok-handler]
-  (let [get-last-modified-at (fn [path] (some (fn [file]
-                                                (when (= path (:file/path file))
-                                                  (:file/last-modified-at file)))
-                                              new-files))
-        get-file-f (fn [path files] (some #(when (= (:file/path %) path) %) files))
+  (let [new-files-by-path (into {} (map (juxt :file/path identity)) new-files)
         t-diff (perf/now-ms)
         {:keys [added modified deleted]} (compute-diffs old-files new-files)
         _ (perf/record-duration! repo :nfs/compute-diffs (- (perf/now-ms) t-diff))
         ;; Use the same labels as isomorphic-git
-        rename-f (fn [typ col] (mapv (fn [file] {:type typ :path file :last-modified-at (get-last-modified-at file)}) col))
+        rename-f (fn [typ col]
+                   (mapv (fn [file]
+                           {:type typ
+                            :path file
+                            :last-modified-at (:file/last-modified-at (get new-files-by-path file))})
+                         col))
         added-or-modified (set (concat added modified))
-        t-lookup (perf/now-ms)]
-    (-> (p/all (map (fn [path]
-                      (when-let [file (get-file-f path new-files)]
-                        (p/let [content (if nfs?
-                                          (.text (:file/file file))
-                                          (:file/content file))]
-                          (assoc file :file/content content)))) added-or-modified))
+        t-lookup (perf/now-ms)
+        files-promise (if nfs?
+                        (p/all (map (fn [path]
+                                      (when-let [file (get new-files-by-path path)]
+                                        (p/let [content (.text (:file/file file))]
+                                          (assoc file :file/content content))))
+                                    added-or-modified))
+                        (p/resolved (keep #(get new-files-by-path %) added-or-modified)))]
+    (-> files-promise
         (p/then (fn [result]
                   (perf/record-duration! repo :nfs/lookup-and-read (- (perf/now-ms) t-lookup))
                   (let [t-build (perf/now-ms)
