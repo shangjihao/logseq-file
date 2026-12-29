@@ -31,7 +31,7 @@
        file-handler/alter-file (fn [_repo path content _opts]
                                  (swap! altered conj [path content])
                                  (p/resolved nil))
-       db/set-file-last-modified-at! (constantly nil)]
+       db/set-file-timestamps! (constantly nil)]
       (watcher-handler/handle-changed! "add" {:dir repo-dir
                                               :path "AGENTS.md"
                                               :content "# Agent instructions"
@@ -82,4 +82,35 @@
                         "Previously indexed hidden file should be removed from db")
                     (is (nil? (db/get-page "agents"))
                         "Previously indexed hidden page should be removed from db")))
+          (p/finally reset)))))
+
+(deftest-async handle-changed-passes-file-timestamps-to-alter-file
+  (let [repo-dir "/tmp/test-graph"
+        repo (config/get-local-repo repo-dir)
+        alter-calls (atom [])
+        ts-calls (atom [])
+        created-at 1700000000000
+        updated-at 1700000900000]
+    (state/set-current-repo! repo)
+    (state/set-config! repo {})
+    (with-reset reset
+      [db/get-file (constantly "- old")
+       file-handler/backup-file! (constantly (p/resolved nil))
+       file-handler/alter-file (fn [_repo path content opts]
+                                 (swap! alter-calls conj {:path path :content content :opts opts})
+                                 (p/resolved nil))
+       db/set-file-timestamps! (fn [_repo path c m]
+                                 (swap! ts-calls conj [path c m]))]
+      (watcher-handler/handle-changed! "change" {:dir repo-dir
+                                                 :path "pages/hello.md"
+                                                 :content "- updated"
+                                                 :stat {:birthtimeMs created-at
+                                                        :mtimeMs updated-at}})
+      (-> (p/delay 50)
+          (p/then (fn [_]
+                    (is (= 1 (count @alter-calls)))
+                    (let [opts (:opts (first @alter-calls))]
+                      (is (= created-at (:file/created-at opts)))
+                      (is (= updated-at (:file/last-modified-at opts))))
+                    (is (= [["pages/hello.md" created-at updated-at]] @ts-calls))))
           (p/finally reset)))))

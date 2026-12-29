@@ -250,7 +250,7 @@
                              :mtime)]
              (when-not contents-matched?
                (backup-file repo-dir :backup-dir fpath disk-content))
-             (db/set-file-last-modified-at! repo rpath mtime)
+             (db/set-file-timestamps! repo rpath nil mtime)
              (db/set-file-content! repo rpath content)
              (when ok-handler
                (ok-handler repo fpath result))
