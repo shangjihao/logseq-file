@@ -24,7 +24,8 @@
   (page-handler/delete! page-name
                         (fn []
                           (notification/show! (str "Page " page-name " was deleted successfully!")
-                                              :success)))
+                                              :success))
+                        :remove-refs? true)
   (state/close-modal!)
   (route-handler/redirect-to-home!))
 

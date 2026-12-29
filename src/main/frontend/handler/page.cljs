@@ -310,6 +310,191 @@
                      f))
                  form))
 
+(def ^:private regex-special-chars (set "\\[]{}().+*?|^$/"))
+
+(defn- escape-regex
+  [s]
+  (apply str (map #(if (regex-special-chars %) (str "\\" %) %) s)))
+
+(defn- tag-item-matches?
+  [item target-lc]
+  (when (string? item)
+    (let [s (-> (string/trim item)
+                (string/replace #"^#" "")
+                (string/replace #"^\[\[" "")
+                (string/replace #"\]\]$" "")
+                (string/trim))]
+      (= (util/page-name-sanity-lc s) target-lc))))
+
+(defn- split-tags-value
+  [value]
+  (->> (re-seq #"#?\[\[[^\]]+\]\]|(?:(?!#?\[\[)[^,])+" value)
+       (map string/trim)
+       (remove string/blank?)))
+
+(defn- remove-pattern-in-line
+  [line patterns]
+  (if-let [[_ indent body cr] (re-find #"^([ \t]*)([^\r\n]*?)(\r?)$" line)]
+    (let [body' (reduce (fn [s [re f]]
+                          (if re (string/replace s re f) s))
+                        body
+                        patterns)]
+      (if (= body body')
+        line
+        (let [cleaned (-> body'
+                          (string/replace #"[ \t]{2,}" " ")
+                          (string/replace #"^[ \t]+|[ \t]+$" ""))]
+          (if (string/blank? cleaned)
+            ""
+            (str indent cleaned cr)))))
+    line))
+
+(defn unlink-page-ref
+  "Replace [[page-name]], [label]([[page-name]]), {{embed [[page-name]]}},
+   and Markdown/Org file links to page-name with plain text (or empty for embed),
+   preserving the written casing or link label."
+  [content page-name]
+  (if (and (string? content) (not (string/blank? page-name)))
+    (let [trimmed (string/trim page-name)
+          escaped (escape-regex trimmed)
+          file-name (if (string/includes? trimmed "/")
+                      (string/replace trimmed "/" ".")
+                      trimmed)
+          escaped-file (escape-regex file-name)
+          embed-pattern (re-pattern (str "(?i)\\{\\{embed\\s+\\[\\[" escaped "\\]\\]\\}\\}"))
+          md-page-link-pattern (re-pattern (str "(?i)\\[([^\\]]+)\\]\\(\\[\\[" escaped "\\]\\]\\)"))
+          md-file-link-pattern (re-pattern
+                                (str "(?i)\\[([^\\]]+)\\]\\(file:(?:[^)\\s]*/)?"
+                                     escaped-file
+                                     "\\.(?:md|markdown)\\)"))
+          org-pattern (re-pattern
+                       (str "(?i)\\[\\[file:(?:[^\\]]*/)?"
+                            escaped-file
+                            "\\.org\\]\\[([^\\]]*)\\]\\]"))
+          ref-pattern (re-pattern (str "(?i)\\[\\[(" escaped ")\\]\\]"))
+          without-embeds (->> (string/split content #"\n" -1)
+                              (map #(remove-pattern-in-line % [[embed-pattern (constantly "")]]))
+                              (string/join "\n"))]
+      (-> without-embeds
+          (string/replace md-page-link-pattern (fn [[_ label]] label))
+          (string/replace md-file-link-pattern (fn [[_ label]] label))
+          (string/replace org-pattern (fn [[_ label]] label))
+          (string/replace ref-pattern (fn [[_ matched-name]] matched-name))))
+    content))
+
+(defn remove-tag-ref
+  "Remove #[[page-name]] and #page-name hashtags from content, collapsing
+   redundant horizontal whitespace while preserving line breaks."
+  [content page-name]
+  (if (and (string? content) (not (string/blank? page-name)))
+    (let [trimmed (string/trim page-name)
+          escaped (escape-regex trimmed)
+          bracket-tag-re (re-pattern (str "(?i)(^|[^a-zA-Z0-9_])#\\[\\[" escaped "\\]\\]"))
+          bare-tag-re (when-not (re-find #"[\s\t]" trimmed)
+                        (re-pattern (str "(?i)(^|[ \\t])#" escaped "(?=[,\\.]*($|[ \\t]))")))
+          patterns [[bracket-tag-re (fn [[_ lhs]] lhs)]
+                    [bare-tag-re (fn [[_ lhs]] lhs)]]]
+      (->> (string/split content #"\n" -1)
+           (map #(remove-pattern-in-line % patterns))
+           (string/join "\n")))
+    content))
+
+(defn remove-tags-property-ref
+  "Remove page-name from tags:: / :tags: / #+tags: property lines.
+   Drops the entire tags property line (and empty Org :PROPERTIES: drawer)
+   when no tags remain."
+  [content page-name format]
+  (if (and (string? content) (not (string/blank? page-name)))
+    (let [target-lc (util/page-name-sanity-lc page-name)
+          tags-line-re #"(?i)^(\s*(?:tags::|:tags:|#\+tags:)\s*)([^\r\n]*?)(\r?)$"
+          updated (->> (string/split content #"\n" -1)
+                       (keep (fn [line]
+                               (if-let [[_ prefix value cr] (re-find tags-line-re line)]
+                                 (let [remaining (->> (split-tags-value value)
+                                                      (remove #(tag-item-matches? % target-lc)))]
+                                   (when (seq remaining)
+                                     (str prefix (string/join ", " remaining) cr)))
+                                 line)))
+                       (string/join "\n"))]
+      (if (and (= :org format) (not= updated content))
+        (-> updated
+            (string/replace #":PROPERTIES:\r?\n+:END:\r?\n*" "")
+            (property/remove-empty-properties)
+            (string/replace #"[\r\n]+$" ""))
+        updated))
+    content))
+
+(defn remove-page-refs-from-content
+  "Clean up all references to a deleted page from block content:
+   tags:: entries, #[[page]]/#page hashtags, and [[page]] links."
+  [content page-name format]
+  (if (and (string? content) (not (string/blank? page-name)))
+    (-> content
+        (remove-tags-property-ref page-name format)
+        (remove-tag-ref page-name)
+        (unlink-page-ref page-name))
+    content))
+
+(defn remove-page-ref-from-properties
+  "Remove references to a deleted page from a block's :block/properties map."
+  [properties page-name format]
+  (if (and (map? properties) (not (string/blank? page-name)))
+    (let [target-lc (util/page-name-sanity-lc page-name)]
+      (reduce-kv
+       (fn [acc k v]
+         (cond
+           (= k :tags)
+           (cond
+             (coll? v)
+             (let [remaining (into (empty v)
+                                   (remove #(tag-item-matches? (str %) target-lc) v))]
+               (if (seq remaining)
+                 (assoc acc k remaining)
+                 acc))
+
+             (string? v)
+             (if (tag-item-matches? v target-lc)
+               acc
+               (assoc acc k v))
+
+             :else
+             (assoc acc k v))
+
+           (string? v)
+           (assoc acc k (remove-page-refs-from-content v page-name format))
+
+           (coll? v)
+           (assoc acc k (into (empty v)
+                              (map #(if (string? %)
+                                      (remove-page-refs-from-content % page-name format)
+                                      %)
+                                   v)))
+
+           :else
+           (assoc acc k v)))
+       {}
+       properties))
+    properties))
+
+(defn- remove-page-ref-from-properties-text-values
+  [props-text-values page-name format]
+  (if (and (map? props-text-values) (not (string/blank? page-name)))
+    (let [target-lc (util/page-name-sanity-lc page-name)]
+      (reduce-kv
+       (fn [acc k v]
+         (if (string? v)
+           (if (= k :tags)
+             (let [remaining (->> (split-tags-value v)
+                                  (remove #(tag-item-matches? % target-lc)))]
+               (if (seq remaining)
+                 (assoc acc k (string/join ", " remaining))
+                 acc))
+             (assoc acc k (remove-page-refs-from-content v page-name format)))
+           (assoc acc k v)))
+       {}
+       props-text-values))
+    props-text-values))
+
 (defn favorited?
   [page-name]
   (let [favorites (->> (:favorites (state/get-config))
@@ -349,9 +534,106 @@
         (unfavorite-page! page-name)
         (favorite-page! page-name)))))
 
+(defn- entity-properties-tx
+  [eid properties' props-changed? props-text' props-text-changed? properties-order]
+  (cond-> []
+    (and props-changed? (seq properties'))
+    (conj (cond-> {:db/id eid
+                   :block/properties properties'}
+            properties-order
+            (assoc :block/properties-order
+                   (vec (filter #(contains? properties' %) properties-order)))))
+
+    (and props-changed? (empty? properties'))
+    (into (cond-> [[:db/retract eid :block/properties]]
+            properties-order
+            (conj [:db/retract eid :block/properties-order])))
+
+    (and props-text-changed? (seq props-text'))
+    (conj {:db/id eid
+           :block/properties-text-values props-text'})
+
+    (and props-text-changed? (empty? props-text'))
+    (conj [:db/retract eid :block/properties-text-values])))
+
+(defn- remove-page-refs-block-tx
+  [block page-id page-name page-sync-ops]
+  (let [{:db/keys [id]
+         :block/keys [uuid content properties properties-order
+                      properties-text-values format pre-block?]} block
+        ref-page-id (:db/id (:block/page block))
+        content' (remove-page-refs-from-content content page-name format)
+        properties' (remove-page-ref-from-properties properties page-name format)
+        props-text' (remove-page-ref-from-properties-text-values properties-text-values page-name format)
+        content-changed? (not= content' content)
+        props-changed? (not= properties' properties)
+        props-text-changed? (not= props-text' properties-text-values)]
+    (when (or content-changed? props-changed? props-text-changed?)
+      (if (and pre-block? (string/blank? content'))
+        (do
+          (when ref-page-id
+            (swap! page-sync-ops assoc ref-page-id :delete-blocks))
+          (let [left-id (or (:db/id (:block/left block)) ref-page-id)
+                relink-tx (when left-id
+                            (mapv (fn [right-block]
+                                    {:db/id (:db/id right-block)
+                                     :block/left left-id})
+                                  (:block/_left block)))
+                page-props-tx (when ref-page-id
+                                (cond-> (entity-properties-tx ref-page-id properties' true props-text' true nil)
+                                  (some #(= page-id (:db/id %)) (:block/tags (:block/page block)))
+                                  (conj [:db/retract ref-page-id :block/tags page-id])))]
+            (concat relink-tx
+                    page-props-tx
+                    [[:db.fn/retractEntity id]])))
+        (do
+          (when ref-page-id
+            (swap! page-sync-ops update ref-page-id #(or % nil)))
+          (let [block-tx (cond-> [[:db/retract id :block/refs page-id]]
+                           (some #(= page-id (:db/id %)) (:block/tags block))
+                           (conj [:db/retract id :block/tags page-id])
+
+                           content-changed?
+                           (conj {:block/uuid uuid
+                                  :block/content content'})
+
+                           true
+                           (into (entity-properties-tx id properties' props-changed?
+                                                       props-text' props-text-changed?
+                                                       (or properties-order (keys properties')))))
+                page-props-tx (when (and pre-block? ref-page-id)
+                                (cond-> (entity-properties-tx ref-page-id properties' props-changed?
+                                                              props-text' props-text-changed? nil)
+                                  (some #(= page-id (:db/id %)) (:block/tags (:block/page block)))
+                                  (conj [:db/retract ref-page-id :block/tags page-id])))]
+            (concat block-tx page-props-tx)))))))
+
+(defn- remove-page-refs!
+  [repo page]
+  (when-let [page-id (:db/id page)]
+    (let [page-name (or (:block/original-name page) (:block/name page))
+          ref-blocks (->> (concat (:block/_refs page)
+                                  (filter :block/uuid (:block/_tags page)))
+                          (distinct)
+                          (remove #(= page-id (:db/id (:block/page %)))))
+          path-ref-tx (->> (:block/_path-refs page)
+                           (remove #(= page-id (:db/id (:block/page %))))
+                           (mapv (fn [b] [:db/retract (:db/id b) :block/path-refs page-id])))
+          page-sync-ops (atom {})
+          block-tx (mapcat #(remove-page-refs-block-tx % page-id page-name page-sync-ops)
+                           ref-blocks)
+          tx (vec (concat block-tx path-ref-tx))]
+      (when (seq tx)
+        (db/transact! repo tx)
+        (doseq [[ref-page-id op] @page-sync-ops]
+          (if op
+            (outliner-file/sync-to-file {:db/id ref-page-id} op)
+            (outliner-file/sync-to-file {:db/id ref-page-id})))))))
+
 (defn delete!
-  [page-name ok-handler & {:keys [delete-file?]
-                           :or {delete-file? true}}]
+  [page-name ok-handler & {:keys [delete-file? remove-refs?]
+                           :or {delete-file? true
+                                remove-refs? false}}]
   (route-handler/redirect-to-home!)
   (when page-name
     (when-let [repo (state/get-current-repo)]
@@ -362,6 +644,9 @@
                        [:db.fn/retractEntity [:block/uuid (:block/uuid block)]])
                      blocks)
             page (db/entity [:block/name page-name])]
+        (when (and remove-refs? page)
+          (remove-page-refs! repo page))
+
         (db/transact! tx-data)
 
         (delete-file! repo page-name delete-file?)

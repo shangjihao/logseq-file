@@ -971,7 +971,7 @@
        :on-click (fn []
                    (close-fn)
                    (doseq [page-name (map :block/name pages)]
-                     (page-handler/delete! page-name #()))
+                     (page-handler/delete! page-name #() :remove-refs? true))
                    (notification/show! (t :tips/all-done) :success)
                    (js/setTimeout #(refresh-fn) 200)))]]))
 
