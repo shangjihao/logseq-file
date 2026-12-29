@@ -131,13 +131,15 @@
   (db/set-key-value repo :ast/version db-schema/ast-version)
   (let [search-t0 (when (perf/active? repo) (perf/now-ms))
         search-p (-> (p/do! (search-handler/rebuild-indices!))
-                     (p/finally (fn [_ _]
+                     (p/finally (fn [& _]
                                   (when search-t0
-                                    (perf/record-duration! repo :search/rebuild-indices (- (perf/now-ms) search-t0))))))
-        persist-p (or (db/persist! repo) (p/resolved nil))]
+                                    (perf/record-duration! repo :search/rebuild-indices (- (perf/now-ms) search-t0)))))
+                     (p/catch (fn [_] nil)))
+        persist-p (-> (p/do! (db/persist! repo))
+                      (p/catch (fn [_] nil)))]
     (when (perf/active? repo)
       (-> (p/all [search-p persist-p])
-          (p/finally (fn [_ _]
+          (p/finally (fn [& _]
                        (perf/finish-session! repo {:log? (not util/node-test?)}))))))
   (plugin-handler/hook-plugin-app :graph-after-indexed {:repo repo :empty-graph? empty-graph?})
   (when (state/setups-picker?)

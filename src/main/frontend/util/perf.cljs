@@ -85,14 +85,14 @@
   (let [header (str "[logseq:perf] " (name label) " (" repo ") — " total-ms " ms")]
     (if (.-group js/console)
       (.group js/console header)
-      (.info js/console header))
+      (.log js/console header))
     (when (seq meta)
-      (.info js/console "Meta:" (clj->js meta)))
+      (.log js/console "Meta:" (clj->js meta)))
     (if (and (seq phases) (.-table js/console))
       (.table js/console (clj->js phases))
-      (.info js/console "Phases:" (clj->js phases)))
+      (.log js/console "Phases:" (clj->js phases)))
     (when (seq slow-files)
-      (.info js/console "Slowest files:" (clj->js slow-files)))
+      (.log js/console "Slowest files:" (clj->js slow-files)))
     (when (.-groupEnd js/console)
       (.groupEnd js/console))))
 

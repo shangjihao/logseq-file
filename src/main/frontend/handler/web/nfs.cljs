@@ -149,7 +149,10 @@
                                [:notification/show
                                 {:content (str "This graph already exists in \"" (:root exists-graph) "\"")
                                  :status :warning}])
-                              (p/do! (repo-handler/start-repo-db-if-not-exists! repo)
+                              (p/do! (perf/start-session! repo :open-graph)
+                                     (perf/record-meta! repo :raw-files (count (:files result)))
+                                     (perf/record-meta! repo :filtered-files (count files))
+                                     (repo-handler/start-repo-db-if-not-exists! repo)
                                      (when (config/global-config-enabled?)
                                        (global-config-handler/restore-global-config!))
                                      (repo-handler/load-new-repo-to-db! repo
