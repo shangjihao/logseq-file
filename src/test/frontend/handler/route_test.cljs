@@ -1,5 +1,6 @@
 (ns frontend.handler.route-test
   (:require [frontend.handler.route :as route-handler]
+            [frontend.handler.recent :as recent-handler]
             [frontend.test.helper :as test-helper :refer [load-test-files]]
             [frontend.db.utils :as db-utils]
             [frontend.state :as state]
@@ -161,4 +162,21 @@ foo:: bar
           (is (= [[:replace :page {:name "My Page"} nil]] @calls)))
         (finally
           (reset! state/state orig))))))
+
+(deftest sticky-note-redirect-to-page-no-recent-pollution-test
+  (testing "blocked redirect-to-page! does not add page to recent pages"
+    (let [recent-calls (atom [])
+          orig @state/state]
+      (try
+        (swap! state/state assoc
+               :ui/sticky-note? true
+               :ui/sticky-note-page "My Page")
+        (with-redefs [recent-handler/add-page-to-recent!
+                      (fn [repo page _] (swap! recent-calls conj [repo page]))
+                      rfe/push-state (fn [& _] nil)]
+          (route-handler/redirect-to-page! "Other Page")
+          (is (empty? @recent-calls)))
+        (finally
+          (reset! state/state orig))))))
+
 

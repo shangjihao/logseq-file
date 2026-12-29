@@ -83,17 +83,19 @@
   ([page-name {:keys [anchor push click-from-recent?]
                :or {click-from-recent? false}}]
    (when (or (uuid? page-name) (seq page-name))
-     (recent-handler/add-page-to-recent! (state/get-current-repo) page-name
-                                         click-from-recent?)
      (let [m (cond->
                (default-page-route page-name)
 
                anchor
                (assoc :query-params {:anchor anchor})
 
-              (boolean? push)
-              (assoc :push push))]
-       (redirect! m)))))
+               (boolean? push)
+               (assoc :push push))]
+       (when (or (not (state/sticky-note?))
+                 (sticky-note/sticky-note-allowed-route? (state/get-sticky-note-page) m))
+         (recent-handler/add-page-to-recent! (state/get-current-repo) page-name
+                                             click-from-recent?)
+         (redirect! m))))))
 
 (defn get-title
   [name path-params]

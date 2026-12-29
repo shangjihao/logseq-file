@@ -46,12 +46,30 @@
            :page-name page-name}))
       (catch :default _ nil))))
 
+(defn parse-window-repo-param
+  "Parse optional `repo` URL query parameter for opening a window on a specific graph."
+  [search-str]
+  (when (and (string? search-str) (not (string/blank? search-str)))
+    (try
+      (let [params (js/URLSearchParams. search-str)
+            repo (.get params "repo")]
+        (when (and (string? repo) (not (string/blank? repo)))
+          repo))
+      (catch :default _ nil))))
+
 (defn current-window-sticky-note-params
   "Read sticky-note parameters from the current browser window location, if available."
   []
   (when (exists? js/window)
     (when-let [search (some-> js/window .-location .-search)]
       (parse-sticky-note-params search))))
+
+(defn current-window-repo-param
+  "Read optional `repo` URL parameter from the current browser window location, if available."
+  []
+  (when (exists? js/window)
+    (when-let [search (some-> js/window .-location .-search)]
+      (parse-window-repo-param search))))
 
 (defn sticky-note-allowed-route?
   "Return true iff `route` (either a redirect map {:to ... :path-params ...}
@@ -72,6 +90,16 @@
   (or (not sticky-note?)
       (not (contains? blocked-shortcut-ids shortcut-id))))
 
+(defn- run-after-flush!
+  [flush-fn next-fn]
+  (let [res (when flush-fn
+              (try (flush-fn) (catch :default _ nil)))]
+    (if (p/promise? res)
+      (-> res
+          (p/catch (fn [_] nil))
+          (p/then (fn [_] (next-fn))))
+      (next-fn))))
+
 (defn open-sticky-note!
   "Request Electron main process to open (or focus) a sticky note window for `page-name`."
   [repo page-name]
@@ -79,10 +107,15 @@
     (ipc/ipc "openStickyNoteWindow" repo page-name)))
 
 (defn open-in-app!
-  "Focus the main app window on `repo`, navigate to `page-name`, and close this sticky note."
-  [repo page-name]
-  (when (and (util/electron?) (string? page-name) (not (string/blank? page-name)))
-    (ipc/ipc "stickyNoteOpenInApp" repo page-name)))
+  "Flush active edits (if `flush-edit-fn` provided), focus the main app window on `repo`,
+   navigate to `page-name`, and close this sticky note."
+  ([repo page-name]
+   (open-in-app! repo page-name nil))
+  ([repo page-name flush-edit-fn]
+   (when (and (util/electron?) (string? page-name) (not (string/blank? page-name)))
+     (run-after-flush!
+      flush-edit-fn
+      #(ipc/ipc "stickyNoteOpenInApp" repo page-name)))))
 
 (defn toggle-always-on-top!
   "Toggle Electron always-on-top for the current sticky note window and invoke `on-result`."
@@ -98,10 +131,10 @@
   "Flush active edits (if `flush-edit-fn` provided) and close the sticky note window."
   ([] (close-sticky-note! nil))
   ([flush-edit-fn]
-   (when flush-edit-fn
-     (try (flush-edit-fn) (catch :default _ nil)))
-   (when (util/electron?)
-     (ipc/ipc "window-close"))))
+   (run-after-flush!
+    flush-edit-fn
+    #(when (util/electron?)
+       (ipc/ipc "window-close")))))
 
 (defn notify-page-renamed!
   "Notify Electron main process that the locked sticky note page was renamed."

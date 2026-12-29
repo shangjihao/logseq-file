@@ -40,7 +40,6 @@
             [goog.dom :as gdom]
             [lambdaisland.glogi :as log]
             [promesa.core :as p]
-            [reitit.frontend.easy :as rfe]
             [frontend.version :as fv]
             [frontend.handler.shell :as shell]
             [frontend.modules.layout.core]
@@ -437,17 +436,19 @@
 ;; flag - boolean | 'toggle'
 (def ^:export set_left_sidebar_visible
   (fn [flag]
-    (if (= flag "toggle")
-      (state/toggle-left-sidebar!)
-      (state/set-state! :ui/left-sidebar-open? (boolean flag)))
+    (when-not (state/sticky-note?)
+      (if (= flag "toggle")
+        (state/toggle-left-sidebar!)
+        (state/set-state! :ui/left-sidebar-open? (boolean flag))))
     nil))
 
 ;; flag - boolean | 'toggle'
 (def ^:export set_right_sidebar_visible
   (fn [flag]
-    (if (= flag "toggle")
-      (state/toggle-sidebar-open?!)
-      (state/set-state! :ui/sidebar-open? (boolean flag)))
+    (when-not (state/sticky-note?)
+      (if (= flag "toggle")
+        (state/toggle-sidebar-open?!)
+        (state/set-state! :ui/sidebar-open? (boolean flag))))
     nil))
 
 (def ^:export clear_right_sidebar_blocks
@@ -465,7 +466,7 @@
           query (bean/->clj query)]
       (if-let [page-name (and page? (:name params))]
         (route-handler/redirect-to-page! page-name {:anchor (:anchor query) :push true})
-        (rfe/push-state k params query)))))
+        (route-handler/redirect! {:to k :path-params params :query-params query :push true})))))
 
 (def ^:export replace_state
   (fn [^js k ^js params ^js query]
@@ -475,7 +476,7 @@
           query (bean/->clj query)]
       (if-let [page-name (and page? (:name params))]
         (route-handler/redirect-to-page! page-name {:anchor (:anchor query) :push false})
-        (rfe/replace-state k params query)))))
+        (route-handler/redirect! {:to k :path-params params :query-params query :push false})))))
 
 (defn ^:export get_external_plugin
   [pid]

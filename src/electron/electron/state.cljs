@@ -135,17 +135,36 @@
   []
   (count (:window/sticky-note-meta @state)))
 
+(defn sticky-note-opening?
+  [key]
+  (contains? (:window/sticky-note-opening @state) key))
+
+(defn mark-sticky-note-opening!
+  [key]
+  (swap! state update :window/sticky-note-opening (fnil conj #{}) key))
+
+(defn unmark-sticky-note-opening!
+  [key]
+  (swap! state update :window/sticky-note-opening disj key))
+
 (defn update-sticky-note-page!
   [window new-key new-page-name]
   (swap! state (fn [s]
                  (if-let [meta (get-in s [:window/sticky-note-meta window])]
-                   (let [old-key (:key meta)]
+                   (let [old-key (:key meta)
+                         occupant (get-in s [:window/sticky-notes new-key])
+                         collision? (and occupant
+                                         (not= occupant window)
+                                         (not (.isDestroyed ^js occupant)))]
                      (-> s
                          (cond-> (and old-key (= window (get-in s [:window/sticky-notes old-key])))
                            (medley/dissoc-in [:window/sticky-notes old-key]))
-                         (assoc-in [:window/sticky-notes new-key] window)
+                         (cond-> (not collision?)
+                           (assoc-in [:window/sticky-notes new-key] window))
                          (assoc-in [:window/sticky-note-meta window]
-                                   (assoc meta :key new-key :page-name new-page-name))))
+                                   (assoc meta
+                                          :key (if collision? nil new-key)
+                                          :page-name new-page-name))))
                    s))))
 
 (defn close-window!

@@ -613,6 +613,14 @@ export async function deepReadDir(dirPath, flat = true) {
   return ret
 }
 
+export function buildMainWindowUrl(baseUrl, repo) {
+  const url = new URL(baseUrl)
+  if (typeof repo === 'string' && repo.length > 0) {
+    url.searchParams.set('repo', repo)
+  }
+  return url.toString()
+}
+
 export function buildStickyNoteUrl(baseUrl, repo, pageName) {
   const url = new URL(baseUrl)
   url.searchParams.set('sticky-note', '1')
@@ -626,8 +634,10 @@ export function buildStickyNoteUrl(baseUrl, repo, pageName) {
 }
 
 export function stickyNoteKey(graphDir, pageName) {
-  const dir = typeof graphDir === 'string' ? graphDir : ''
-  const name = typeof pageName === 'string' ? pageName.trim().toLowerCase() : ''
+  const dir = typeof graphDir === 'string' ? graphDir.normalize('NFC') : ''
+  const name = typeof pageName === 'string'
+    ? pageName.normalize('NFC').trim().replace(/^\/+|\/+$/g, '').toLowerCase()
+    : ''
   return `${dir}::${name}`
 }
 

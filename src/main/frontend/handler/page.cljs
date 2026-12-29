@@ -921,18 +921,24 @@
               name-changed?)
        (do
          (when renaming-sticky?
-           (state/set-sticky-note-page! new-name)
-           (sticky-note/notify-page-renamed! repo old-name new-name))
-         (cond
-           (= old-page-name new-page-name)
-           (rename-page-aux old-name new-name redirect?)
+           (state/set-sticky-note-page! new-name))
+         (try
+           (cond
+             (= old-page-name new-page-name)
+             (rename-page-aux old-name new-name redirect?)
 
-           (db/pull [:block/name new-page-name])
-           (merge-pages! old-page-name new-page-name)
+             (db/pull [:block/name new-page-name])
+             (merge-pages! old-page-name new-page-name)
 
-           :else
-           (rename-namespace-pages! repo old-name new-name))
-         (rename-nested-pages old-name new-name))
+             :else
+             (rename-namespace-pages! repo old-name new-name))
+           (rename-nested-pages old-name new-name)
+           (when renaming-sticky?
+             (sticky-note/notify-page-renamed! repo old-name new-name))
+           (catch :default e
+             (when renaming-sticky?
+               (state/set-sticky-note-page! old-name))
+             (throw e))))
        (when (string/blank? new-name)
          (notification/show! "Please use a valid name, empty name is not allowed!" :error)))
      (ui-handler/re-render-root!))))

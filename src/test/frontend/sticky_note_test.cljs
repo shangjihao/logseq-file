@@ -1,7 +1,12 @@
 (ns frontend.sticky-note-test
   (:require [cljs.test :refer [deftest is testing]]
+            [electron.ipc :as ipc]
+            [frontend.handler.ui :as ui-handler]
             [frontend.state :as state]
-            [frontend.sticky-note :as sticky-note]))
+            [frontend.sticky-note :as sticky-note]
+            [frontend.storage :as storage]
+            [frontend.util :as util]
+            [reitit.core :as r]))
 
 (deftest parse-sticky-note-params-test
   (testing "returns nil when sticky-note param is absent or false"
@@ -17,6 +22,13 @@
       (is (= {:sticky-note? true :repo repo :page-name page}
              (sticky-note/parse-sticky-note-params search))))))
 
+(deftest parse-window-repo-param-test
+  (testing "extracts repo param for non-sticky main windows"
+    (is (nil? (sticky-note/parse-window-repo-param "")))
+    (is (= "logseq_local_/Users/me/Graph B"
+           (sticky-note/parse-window-repo-param
+            (str "?repo=" (js/encodeURIComponent "logseq_local_/Users/me/Graph B")))))))
+
 (deftest sticky-note-allowed-route-test
   (testing "allows only :page matching locked page name case-insensitively"
     (is (true? (sticky-note/sticky-note-allowed-route?
@@ -28,7 +40,15 @@
     (is (false? (sticky-note/sticky-note-allowed-route?
                  "My Page" {:to :home})))
     (is (false? (sticky-note/sticky-note-allowed-route?
-                 "My Page" {:data {:name :settings}})))))
+                 "My Page" {:data {:name :settings}}))))
+  (testing "matches Reitit round-trip route for special-character page names"
+    (let [router (r/router [["/page/:name" {:name :page}]] nil)]
+      (doseq [page-name ["Project/A & B? #1 100% 笔记"
+                         "Dec 29th, 2026"
+                         "foo/bar"]]
+        (let [match (r/match-by-name router :page {:name page-name})]
+          (is (true? (sticky-note/sticky-note-allowed-route? page-name match))
+              (str "Should allow matched route for " page-name)))))))
 
 (deftest shortcut-allowed-test
   (testing "blocks navigation and sidebar shortcuts only in sticky-note mode"
@@ -53,3 +73,24 @@
       (is (false? (:ui/left-sidebar-open? @state/state)))
       (finally
         (reset! state/state orig)))))
+
+(deftest sticky-note-right-sidebar-persistence-guard-test
+  (let [orig @state/state
+        writes (atom [])]
+    (try
+      (swap! state/state assoc :ui/sticky-note? true :ui/sidebar-open? false)
+      (with-redefs [storage/get (constantly {:open? true :blocks [["r" 1 :page]] :collapsed {}})
+                    storage/set (fn [k v] (swap! writes conj [k v]))]
+        (ui-handler/restore-right-sidebar-state!)
+        (is (false? (:ui/sidebar-open? @state/state)))
+        (ui-handler/persist-right-sidebar-state!)
+        (is (empty? @writes)))
+      (finally
+        (reset! state/state orig)))))
+
+(deftest close-sticky-note-flushes-before-ipc-test
+  (let [events (atom [])]
+    (with-redefs [util/electron? (constantly true)
+                  ipc/ipc (fn [& args] (swap! events conj [:ipc args]))]
+      (sticky-note/close-sticky-note! #(swap! events conj [:flush]))
+      (is (= [[:flush] [:ipc ["window-close"]]] @events)))))

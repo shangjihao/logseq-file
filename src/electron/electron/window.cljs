@@ -124,6 +124,8 @@
   [^js win]
   (when (.isMinimized ^object win)
     (.restore win))
+  (when-not (.isVisible win)
+    (.show win))
   ;; Ref: https://github.com/electron/electron/issues/8734
   (.setVisibleOnAllWorkspaces win true)
   (.focus win)

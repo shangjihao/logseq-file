@@ -42,21 +42,23 @@
 
 (defn persist-right-sidebar-state!
   []
-  (let [sidebar-open? (:ui/sidebar-open? @state/state)
-        data (if sidebar-open? {:blocks (:sidebar/blocks @state/state)
-                                :collapsed (:ui/sidebar-collapsed-blocks @state/state)
-                                :open? true} {:open? false})]
-    (storage/set "ls-right-sidebar-state" data)))
+  (when-not (state/sticky-note?)
+    (let [sidebar-open? (:ui/sidebar-open? @state/state)
+          data (if sidebar-open? {:blocks (:sidebar/blocks @state/state)
+                                  :collapsed (:ui/sidebar-collapsed-blocks @state/state)
+                                  :open? true} {:open? false})]
+      (storage/set "ls-right-sidebar-state" data))))
 
 (defn restore-right-sidebar-state!
   []
-  (when-let [data' (storage/get "ls-right-sidebar-state")]
-    (let [{:keys [open? collapsed blocks]} data']
-      (when open?
-        (state/set-state! :ui/sidebar-open? open?)
-        (state/set-state! :sidebar/blocks blocks)
-        (state/set-state! :ui/sidebar-collapsed-blocks collapsed)
-        (restore-right-sidebar-width!)))))
+  (when-not (state/sticky-note?)
+    (when-let [data' (storage/get "ls-right-sidebar-state")]
+      (let [{:keys [open? collapsed blocks]} data']
+        (when open?
+          (state/set-state! :ui/sidebar-open? open?)
+          (state/set-state! :sidebar/blocks blocks)
+          (state/set-state! :ui/sidebar-collapsed-blocks collapsed)
+          (restore-right-sidebar-width!))))))
 
 (defn toggle-contents!
   []

@@ -17,6 +17,7 @@
             [frontend.handler.ui :as ui-handler]
             [frontend.handler.user :as user]
             [frontend.handler.search :as search-handler]
+            [frontend.modules.outliner.file :as outliner-file]
             [frontend.state :as state]
             [frontend.ui :as ui]
             [logseq.common.path :as path]
@@ -33,9 +34,21 @@
   []
   ;; only persist current db!
   ;; TODO rename the function and event to persist-db
-  (repo-handler/persist-db! {:before     #(ui/notify-graph-persist!)
-                             :on-success #(ipc/ipc "persistent-dbs-saved")
-                             :on-error   #(ipc/ipc "persistent-dbs-error")}))
+  (let [do-persist! (fn []
+                      (repo-handler/persist-db! {:before     #(ui/notify-graph-persist!)
+                                                 :on-success #(ipc/ipc "persistent-dbs-saved")
+                                                 :on-error   #(ipc/ipc "persistent-dbs-error")}))]
+    (if (state/sticky-note?)
+      (do
+        (editor-handler/save-current-block! {})
+        (let [flush-res (outliner-file/flush-page! (state/get-current-repo)
+                                                   (state/get-sticky-note-page))]
+          (if (p/promise? flush-res)
+            (-> flush-res
+                (p/catch (fn [_] nil))
+                (p/then (fn [_] (do-persist!))))
+            (do-persist!))))
+      (do-persist!))))
 
 
 (defn listen-persistent-dbs!

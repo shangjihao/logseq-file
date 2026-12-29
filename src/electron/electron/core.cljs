@@ -423,7 +423,9 @@
                (.on app "before-quit" (fn [_e]
                                         (reset! win/*quitting? true)))
 
-               (.on app "activate" #(when @*win (.show win)))))))))
+               (.on app "activate" #(when-let [^js w @*win]
+                                      (when-not (.isDestroyed w)
+                                        (.show w))))))))))
 
 (defn start []
   (logger/debug "Main - start")

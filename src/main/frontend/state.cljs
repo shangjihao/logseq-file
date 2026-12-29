@@ -27,6 +27,7 @@
         sticky-params  (sticky-note/current-window-sticky-note-params)
         sticky-note?   (boolean (:sticky-note? sticky-params))
         current-graph  (let [graph (or (:repo sticky-params)
+                                       (sticky-note/current-window-repo-param)
                                        (storage/get :git/current-repo))]
                         (when graph (ipc/ipc "setCurrentGraph" graph))
                         graph)

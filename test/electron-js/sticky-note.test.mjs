@@ -6,6 +6,7 @@ import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
+  buildMainWindowUrl,
   buildStickyNoteUrl,
   stickyNoteKey
 } from '../../src/electron/electron/utils.js'
@@ -34,11 +35,31 @@ describe('buildStickyNoteUrl', () => {
   })
 })
 
+describe('buildMainWindowUrl', () => {
+  test('attaches repo query param when provided without sticky-note flag', () => {
+    const repo = 'logseq_local_/Users/me/Graph B'
+    const parsed = new URL(buildMainWindowUrl('lsp://logseq.com/electron.html', repo))
+    assert.equal(parsed.searchParams.get('repo'), repo)
+    assert.equal(parsed.searchParams.get('sticky-note'), null)
+  })
+})
+
 describe('stickyNoteKey', () => {
   test('normalizes page names case-insensitively and trims whitespace', () => {
     assert.equal(
       stickyNoteKey('/Users/a/graph', 'My Page'),
       stickyNoteKey('/Users/a/graph', '  my page  ')
+    )
+  })
+
+  test('strips boundary slashes and normalizes Unicode NFC/NFD', () => {
+    assert.equal(
+      stickyNoteKey('/Users/a/graph', '/Foo/'),
+      stickyNoteKey('/Users/a/graph', 'foo')
+    )
+    assert.equal(
+      stickyNoteKey('/Users/a/Cafe\u0301', 'Note\u0301'),
+      stickyNoteKey('/Users/a/Caf\u00e9', 'Not\u00e9')
     )
   })
 
