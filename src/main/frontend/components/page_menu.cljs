@@ -8,6 +8,7 @@
             [frontend.handler.route :as route-handler]
             [frontend.handler.common.developer :as dev-common-handler]
             [frontend.state :as state]
+            [frontend.sticky-note :as sticky-note]
             [frontend.ui :as ui]
             [frontend.util :as util]
             [frontend.util.page :as page-util]
@@ -90,6 +91,12 @@
                          (if favorited?
                            (page-handler/unfavorite-page! page-original-name)
                            (page-handler/favorite-page! page-original-name)))}})
+
+          (when (and (util/electron?)
+                     (not (state/sticky-note?))
+                     (not whiteboard?))
+            {:title   (t :page/open-as-sticky-note)
+             :options {:on-click #(sticky-note/open-sticky-note! repo page-original-name)}})
 
           (when (or (util/electron?) file-sync-graph-uuid)
             {:title   (t :page/version-history)

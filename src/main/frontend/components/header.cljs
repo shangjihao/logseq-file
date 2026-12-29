@@ -8,6 +8,7 @@
             [frontend.components.svg :as svg]
             [frontend.config :as config]
             [frontend.context.i18n :refer [t]]
+            [frontend.date :as date]
             [frontend.handler :as handler]
             [frontend.handler.file-sync :as file-sync-handler]
             [frontend.components.file-sync :as fs-sync]
@@ -17,6 +18,7 @@
             [frontend.handler.web.nfs :as nfs]
             [frontend.mobile.util :as mobile-util]
             [frontend.state :as state]
+            [frontend.sticky-note :as sticky-note]
             [frontend.ui :as ui]
             [frontend.util :as util]
             [frontend.version :refer [version]]
@@ -83,8 +85,17 @@
   < {:key-fn #(identity "repos-dropdown-menu")}
   [{:keys [current-repo t]}]
   (let [page-menu (page-menu/page-menu nil)
-        page-menu-and-hr (when (seq page-menu)
-                           (concat page-menu [{:hr true}]))
+        route-name (state/sub [:route-match :data :name])
+        home-sticky-item (when (and (util/electron?)
+                                    (not (state/sticky-note?))
+                                    current-repo
+                                    (empty? page-menu)
+                                    (= :home route-name))
+                           [{:title (t :page/open-as-sticky-note)
+                             :options {:on-click #(sticky-note/open-sticky-note! current-repo (date/today))}}])
+        top-menu (or (seq page-menu) home-sticky-item)
+        page-menu-and-hr (when (seq top-menu)
+                           (concat top-menu [{:hr true}]))
         login? (and (state/sub :auth/id-token) (user-handler/logged-in?))]
     (ui/dropdown-with-links
      (fn [{:keys [toggle-fn]}]

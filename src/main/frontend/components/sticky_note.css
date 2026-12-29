@@ -1,0 +1,55 @@
+.cp__sticky-note-header {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 8px 0 14px;
+  border-bottom: 1px solid var(--ls-border-color);
+  background-color: var(--ls-primary-background-color);
+  -webkit-app-region: drag;
+}
+
+.cp__sticky-note-title {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  opacity: 0.65;
+  min-width: 0;
+  flex: 1;
+  padding-right: 8px;
+}
+
+.cp__sticky-note-actions {
+  gap: 2px;
+  -webkit-app-region: no-drag;
+}
+
+.cp__sticky-note-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 4px;
+  opacity: 0.72;
+  transition: opacity 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.cp__sticky-note-btn:hover {
+  opacity: 1;
+}
+
+.cp__sticky-note-btn.is-pinned {
+  opacity: 1;
+  color: var(--ls-link-text-color);
+  background-color: var(--ls-quaternary-background-color);
+}
+
+.ls-sticky-note .cp__sidebar-main-content {
+  padding: 1rem 1.25rem;
+  max-width: 100%;
+}
+
+.ls-sticky-note .page-ref,
+.ls-sticky-note .tag,
+.ls-sticky-note .block-ref,
+.ls-sticky-note .bullet-link-wrap {
+  cursor: default;
+}

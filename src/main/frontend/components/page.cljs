@@ -451,7 +451,8 @@
           *control-show? (::control-show? state)
           *all-collapsed? (::all-collapsed? state)
           *current-block-page (::current-page state)
-          block-or-whiteboard? (or block? whiteboard?)]
+          block-or-whiteboard? (or block? whiteboard?)
+          sticky-note? (state/sub :ui/sticky-note?)]
       [:div.flex-1.page.relative
        (merge (if (seq (:block/tags page))
                 (let [page-names (model/get-page-names-by-ids (map :db/id (:block/tags page)))]
@@ -477,7 +478,7 @@
              (when-not whiteboard?
                [:div.ls-page-title.flex-1.flex-row.w-full
                 (page-title page-name icon title format fmt-journal?)])
-             (when (not config/publishing?)
+             (when (and (not config/publishing?) (not sticky-note?))
                (when config/lsp-enabled?
                  [:div.flex.flex-row
                   (plugins/hook-ui-slot :page-head-actions-slotted nil)
@@ -498,27 +499,27 @@
                      (route-handler/redirect-to-page! @*current-block-page))]
              (page-blocks-cp repo page {:sidebar? sidebar? :whiteboard? whiteboard?}))]])
 
-       (when today?
+       (when (and today? (not sticky-note?))
          (today-queries repo today? sidebar?))
 
-       (when today?
+       (when (and today? (not sticky-note?))
          (scheduled/scheduled-and-deadlines page-name))
 
-       (when-not block?
+       (when (and (not block?) (not sticky-note?))
          (tagged-pages repo page-name))
 
        ;; referenced blocks
-       (when-not block-or-whiteboard?
+       (when (and (not block-or-whiteboard?) (not sticky-note?))
          [:div {:key "page-references"}
           (rum/with-key
             (reference/references route-page-name)
             (str route-page-name "-refs"))])
 
-       (when-not block-or-whiteboard?
+       (when (and (not block-or-whiteboard?) (not sticky-note?))
          (when (not journal?)
            (hierarchy/structures route-page-name)))
 
-       (when-not block-or-whiteboard?
+       (when (and (not block-or-whiteboard?) (not sticky-note?))
          (when-not sidebar?
            [:div {:key "page-unlinked-references"}
             (reference/unlinked-references route-page-name)]))])))

@@ -10,6 +10,7 @@
             [frontend.components.repo :as repo]
             [frontend.components.right-sidebar :as right-sidebar]
             [frontend.components.select :as select]
+            [frontend.components.sticky-note :as sticky-note-comp]
             [frontend.components.theme :as theme]
             [frontend.components.widgets :as widgets]
             [frontend.components.handbooks :as handbooks]
@@ -563,8 +564,8 @@
                    (when-let [el (gdom/getElement "app-container")]
                      (dnd/unsubscribe! el :upload-files))
                    state)}
-  [{:keys [route-match margin-less-pages? route-name indexeddb-support? db-restoring? main-content show-action-bar? show-recording-bar?]}]
-  (let [left-sidebar-open?   (state/sub :ui/left-sidebar-open?)
+  [{:keys [route-match margin-less-pages? route-name indexeddb-support? db-restoring? main-content show-action-bar? show-recording-bar? sticky-note?]}]
+  (let [left-sidebar-open?   (and (not sticky-note?) (state/sub :ui/left-sidebar-open?))
         onboarding-and-home? (and (or (nil? (state/get-current-repo)) (config/demo-graph?))
                                   (not config/publishing?)
                                   (= :home route-name))
@@ -573,8 +574,9 @@
      {:class (util/classnames [{:is-left-sidebar-open left-sidebar-open?}])}
 
      ;; desktop left sidebar layout
-     (left-sidebar {:left-sidebar-open? left-sidebar-open?
-                    :route-match        route-match})
+     (when-not sticky-note?
+       (left-sidebar {:left-sidebar-open? left-sidebar-open?
+                      :route-match        route-match}))
 
      [:div#main-content-container.scrollbar-spacing.w-full.flex.justify-center.flex-row.outline-none.relative
 
@@ -864,7 +866,8 @@
         fold-button-on-right? (state/enable-fold-button-right?)
         show-action-bar? (state/sub :mobile/show-action-bar?)
         show-recording-bar? (state/sub :mobile/show-recording-bar?)
-        preferred-language (state/sub [:preferred-language])]
+        preferred-language (state/sub [:preferred-language])
+        sticky-note? (state/sub :ui/sticky-note?)]
     (theme/container
      {:t             t
       :theme         theme
@@ -885,12 +888,13 @@
                        (util/fix-open-external-with-shift! e))}
 
      [:main.theme-inner
-      {:class (util/classnames [{:ls-left-sidebar-open    left-sidebar-open?
-                                 :ls-right-sidebar-open   sidebar-open?
+      {:class (util/classnames [{:ls-left-sidebar-open    (and (not sticky-note?) left-sidebar-open?)
+                                 :ls-right-sidebar-open   (and (not sticky-note?) sidebar-open?)
                                  :ls-wide-mode            wide-mode?
-                                 :ls-window-controls      window-controls?
+                                 :ls-window-controls      (and (not sticky-note?) window-controls?)
                                  :ls-fold-button-on-right fold-button-on-right?
-                                 :ls-hl-colored           ls-block-hl-colored?}])}
+                                 :ls-hl-colored           ls-block-hl-colored?
+                                 :ls-sticky-note          sticky-note?}])}
 
       [:button#skip-to-main
        {:on-click #(ui/focus-element (ui/main-node))
@@ -900,15 +904,17 @@
        (t :accessibility/skip-to-main-content)]
       [:div.#app-container
        [:div#left-container
-        {:class (if (state/sub :ui/sidebar-open?) "overflow-hidden" "w-full")}
-        (header/header {:open-fn        open-fn
-                        :light?         light?
-                        :current-repo   current-repo
-                        :logged?        logged?
-                        :page?          page?
-                        :route-match    route-match
-                        :default-home   default-home
-                        :new-block-mode new-block-mode})
+        {:class (if (and (not sticky-note?) (state/sub :ui/sidebar-open?)) "overflow-hidden" "w-full")}
+        (if sticky-note?
+          (sticky-note-comp/sticky-note-header)
+          (header/header {:open-fn        open-fn
+                          :light?         light?
+                          :current-repo   current-repo
+                          :logged?        logged?
+                          :page?          page?
+                          :route-match    route-match
+                          :default-home   default-home
+                          :new-block-mode new-block-mode}))
         (when (util/electron?)
           (find-in-page/search))
 
@@ -922,12 +928,14 @@
                :db-restoring?       db-restoring?
                :main-content        main-content
                :show-action-bar?    show-action-bar?
-               :show-recording-bar? show-recording-bar?})]
+               :show-recording-bar? show-recording-bar?
+               :sticky-note?        sticky-note?})]
 
-       (when window-controls?
+       (when (and window-controls? (not sticky-note?))
          (window-controls/container))
 
-       (right-sidebar/sidebar)
+       (when-not sticky-note?
+         (right-sidebar/sidebar))
 
        [:div#app-single-container]]
 
@@ -944,5 +952,6 @@
                                     :db-restoring? db-restoring?})
       [:a#download.hidden]
       (when (and (not config/mobile?)
-                 (not config/publishing?))
+                 (not config/publishing?)
+                 (not sticky-note?))
         (help-button))])))
