@@ -13,6 +13,7 @@
                      [frontend.search :as search]
                      [clojure.string :as string]
                      [frontend.util :as util]
+                     [frontend.util.perf :as perf]
                      [frontend.util.property :as property]
                      [logseq.graph-parser.util.block-ref :as block-ref])))
 
@@ -30,13 +31,16 @@
    (defn after-transact-pipelines
      [repo {:keys [_db-before _db-after _tx-data _tempids tx-meta] :as tx-report}]
      (when-not config/test?
-       (pipelines/invoke-hooks tx-report)
+       (let [t0 (when (perf/active? repo) (perf/now-ms))]
+         (pipelines/invoke-hooks tx-report)
 
-       (when (or (:outliner/transact? tx-meta)
-                 (:whiteboard/transact? tx-meta))
-         (undo-redo/listen-db-changes! tx-report))
+         (when (or (:outliner/transact? tx-meta)
+                   (:whiteboard/transact? tx-meta))
+           (undo-redo/listen-db-changes! tx-report))
 
-       (search/sync-search-indice! repo tx-report))))
+         (search/sync-search-indice! repo tx-report)
+         (when t0
+           (perf/record-duration! repo :db/after-transact-listener (- (perf/now-ms) t0)))))))
 
 #?(:cljs
    (defn- remove-nil-from-transaction

@@ -62,6 +62,7 @@
             [frontend.state :as state]
             [frontend.ui :as ui]
             [frontend.util :as util]
+            [frontend.util.perf :as perf]
             [frontend.util.persist-var :as persist-var]
             [goog.dom :as gdom]
             [logseq.db.schema :as db-schema]
@@ -128,8 +129,18 @@
 
 (defmethod handle :graph/added [[_ repo {:keys [empty-graph?]}]]
   (db/set-key-value repo :ast/version db-schema/ast-version)
-  (search-handler/rebuild-indices!)
-  (db/persist! repo)
+  (let [search-t0 (when (perf/active? repo) (perf/now-ms))
+        search-p (-> (p/do! (search-handler/rebuild-indices!))
+                     (p/finally (fn [& _]
+                                  (when search-t0
+                                    (perf/record-duration! repo :search/rebuild-indices (- (perf/now-ms) search-t0)))))
+                     (p/catch (fn [_] nil)))
+        persist-p (-> (p/do! (db/persist! repo))
+                      (p/catch (fn [_] nil)))]
+    (when (perf/active? repo)
+      (-> (p/all [search-p persist-p])
+          (p/finally (fn [& _]
+                       (perf/finish-session! repo {:log? (not util/node-test?)}))))))
   (plugin-handler/hook-plugin-app :graph-after-indexed {:repo repo :empty-graph? empty-graph?})
   (when (state/setups-picker?)
     (if empty-graph?

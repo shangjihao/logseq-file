@@ -17,6 +17,7 @@
             [frontend.state :as state]
             [frontend.util :as util]
             [frontend.util.fs :as util-fs]
+            [frontend.util.perf :as perf]
             [goog.object :as gobj]
             [lambdaisland.glogi :as log]
             [logseq.common.config :as common-config]
@@ -148,7 +149,10 @@
                                [:notification/show
                                 {:content (str "This graph already exists in \"" (:root exists-graph) "\"")
                                  :status :warning}])
-                              (p/do! (repo-handler/start-repo-db-if-not-exists! repo)
+                              (p/do! (perf/start-session! repo :open-graph)
+                                     (perf/record-meta! repo :raw-files (count (:files result)))
+                                     (perf/record-meta! repo :filtered-files (count files))
+                                     (repo-handler/start-repo-db-if-not-exists! repo)
                                      (when (config/global-config-enabled?)
                                        (global-config-handler/restore-global-config!))
                                      (repo-handler/load-new-repo-to-db! repo
@@ -187,24 +191,16 @@
 
 (defn- compute-diffs
   [old-files new-files]
-  (let [ks [:file/path :file/last-modified-at :file/content]
-        ->set (fn [files ks]
-                (when (seq files)
-                  (->> files
-                       (map #(select-keys % ks))
-                       set)))
-        old-files (->set old-files ks)
-        new-files (->set new-files ks)
-        file-path-set-f (fn [col] (set (map :file/path col)))
-        get-file-f (fn [files path] (some #(when (= (:file/path %) path) %) files))
-        old-file-paths (file-path-set-f old-files)
-        new-file-paths (file-path-set-f new-files)
+  (let [old-by-path (into {} (map (juxt :file/path identity)) old-files)
+        new-by-path (into {} (map (juxt :file/path identity)) new-files)
+        old-file-paths (set (keys old-by-path))
+        new-file-paths (set (keys new-by-path))
         added (set/difference new-file-paths old-file-paths)
         deleted (set/difference old-file-paths new-file-paths)
         modified (->> (set/intersection new-file-paths old-file-paths)
                       (filter (fn [path]
-                                (not= (:file/content (get-file-f old-files path))
-                                      (:file/content (get-file-f new-files path)))))
+                                (not= (:file/content (get old-by-path path))
+                                      (:file/content (get new-by-path path)))))
                       (set))]
     (prn ::compute-diffs :added (count added) :modified (count modified) :deleted (count deleted))
     {:added    added
@@ -214,23 +210,31 @@
 (defn- handle-diffs!
   "Compute directory diffs and (re)load repo"
   [repo nfs? old-files new-files re-index? ok-handler]
-  (let [get-last-modified-at (fn [path] (some (fn [file]
-                                                (when (= path (:file/path file))
-                                                  (:file/last-modified-at file)))
-                                              new-files))
-        get-file-f (fn [path files] (some #(when (= (:file/path %) path) %) files))
+  (let [new-files-by-path (into {} (map (juxt :file/path identity)) new-files)
+        t-diff (perf/now-ms)
         {:keys [added modified deleted]} (compute-diffs old-files new-files)
+        _ (perf/record-duration! repo :nfs/compute-diffs (- (perf/now-ms) t-diff))
         ;; Use the same labels as isomorphic-git
-        rename-f (fn [typ col] (mapv (fn [file] {:type typ :path file :last-modified-at (get-last-modified-at file)}) col))
-        added-or-modified (set (concat added modified))]
-    (-> (p/all (map (fn [path]
-                      (when-let [file (get-file-f path new-files)]
-                        (p/let [content (if nfs?
-                                          (.text (:file/file file))
-                                          (:file/content file))]
-                          (assoc file :file/content content)))) added-or-modified))
+        rename-f (fn [typ col]
+                   (mapv (fn [file]
+                           {:type typ
+                            :path file
+                            :last-modified-at (:file/last-modified-at (get new-files-by-path file))})
+                         col))
+        added-or-modified (set (concat added modified))
+        t-lookup (perf/now-ms)
+        files-promise (if nfs?
+                        (p/all (map (fn [path]
+                                      (when-let [file (get new-files-by-path path)]
+                                        (p/let [content (.text (:file/file file))]
+                                          (assoc file :file/content content))))
+                                    added-or-modified))
+                        (p/resolved (keep #(get new-files-by-path %) added-or-modified)))]
+    (-> files-promise
         (p/then (fn [result]
-                  (let [files (map #(dissoc % :file/file :file/handle) result)
+                  (perf/record-duration! repo :nfs/lookup-and-read (- (perf/now-ms) t-lookup))
+                  (let [t-build (perf/now-ms)
+                        files (map #(dissoc % :file/file :file/handle) result)
                         [modified-files modified] (if re-index?
                                                     [files (set modified)]
                                                     (let [modified-files (filter (fn [file] (contains? added-or-modified (:file/path file))) files)]
@@ -239,6 +243,7 @@
                                (rename-f "remove" deleted)
                                (rename-f "add" added)
                                (rename-f "modify" modified))]
+                    (perf/record-duration! repo :nfs/build-diffs (- (perf/now-ms) t-build))
                     (when (or (and (seq diffs) (seq modified-files))
                               (seq diffs))
                       (-> (repo-handler/load-repo-to-db! repo
@@ -274,14 +279,21 @@
        (p/let [handle (when-not electron? (idb/get-item handle-path))]
          (when (or handle electron? mobile-native?)
            (p/let [_ (when nfs? (nfs/verify-permission repo true))
+                   t-get-files (perf/now-ms)
                    local-files-result (fs/get-files repo-dir)
+                   _ (perf/record-duration! repo :fs/get-files (- (perf/now-ms) t-get-files))
+                   _ (perf/record-meta! repo :raw-files (count (:files local-files-result)))
                    _ (when (config/global-config-enabled?)
                        ;; reload global config into state
                        (global-config-handler/restore-global-config!))
+                   t-filter (perf/now-ms)
                    new-files (-> (->db-files (:files local-files-result) nfs?)
-                                 (remove-ignore-files repo-dir nfs?))]
+                                 (remove-ignore-files repo-dir nfs?))
+                   _ (perf/record-duration! repo :fs/filter-ignore (- (perf/now-ms) t-filter))
+                   _ (perf/record-meta! repo :filtered-files (count new-files))]
              (handle-diffs! repo nfs? old-files new-files re-index? ok-handler))))
        (p/catch (fn [error]
+                  (perf/finish-session! repo)
                   (log/error :nfs/load-files-error repo)
                   (log/error :exception error)))
        (p/finally (fn [_]
@@ -293,6 +305,7 @@
                      (ok-handler)
                      (state/set-nfs-refreshing! false))]
     (when repo
+      (perf/start-session! repo :re-index)
       (state/set-nfs-refreshing! true)
       (search/reset-indice! repo)
       (db/remove-conn! repo)

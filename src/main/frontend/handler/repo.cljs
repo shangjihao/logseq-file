@@ -20,6 +20,7 @@
             [frontend.state :as state]
             [frontend.util :as util]
             [frontend.util.fs :as util-fs]
+            [frontend.util.perf :as perf]
             [promesa.core :as p]
             [shadow.resource :as rc]
             [frontend.db.persist :as db-persist]
@@ -131,8 +132,9 @@
 
 (defn- parse-and-load-file!
   "Accept: .md, .org, .edn, .css"
-  [repo-url file {:keys [new-graph? verbose skip-db-transact? extracted-block-ids]
-                  :or {skip-db-transact? true}}]
+  [repo-url file {:keys [new-graph? verbose skip-db-transact? extracted-block-ids update-progress?]
+                  :or {skip-db-transact? true
+                       update-progress? true}}]
   (try
     (reset! *file-tx
             (file-handler/alter-file repo-url
@@ -145,16 +147,16 @@
                                             ;; To avoid skipping the `:or` bounds for keyword destructuring
                                             (when (some? extracted-block-ids) {:extracted-block-ids extracted-block-ids})
                                             (when (some? verbose) {:verbose verbose}))))
-    (state/set-parsing-state! (fn [m]
-                                (update m :finished inc)))
+    (when update-progress?
+      (state/set-parsing-state! (fn [m]
+                                  (update m :finished inc))))
     @*file-tx
     (catch :default e
       (println "Parse and load file failed: " (str (:file/path file)))
       (js/console.error e)
       (state/set-parsing-state! (fn [m]
-                                  (update m :failed-parsing-files conj [(:file/path file) e])))
-      (state/set-parsing-state! (fn [m]
-                                  (update m :finished inc)))
+                                  (cond-> (update m :failed-parsing-files conj [(:file/path file) e])
+                                    update-progress? (update :finished inc))))
       nil)))
 
 (defn- after-parse
@@ -171,6 +173,9 @@
   (state/set-loading-files! repo-url false)
   (async/offer! graph-added-chan true))
 
+(def ^:private parse-batch-size 500)
+(def ^:private ui-yield-interval-ms 500)
+
 (defn- parse-files-and-create-default-files-inner!
   [repo-url files delete-files delete-blocks re-render? re-render-opts opts]
   (let [supported-files (graph-parser/filter-files files)
@@ -180,13 +185,20 @@
         chan (async/to-chan! indexed-files)
         graph-added-chan (async/promise-chan)
         total (count supported-files)
-        large-graph? (> total 1000)
         *page-names (atom #{})
         *page-name->path (atom {})
-        *extracted-block-ids (atom #{})]
+        *extracted-block-ids (atom #{})
+        tx-meta (cond-> {:from-disk? true}
+                  (:new-graph? opts) (assoc :new-graph? true))
+        base-parse-opts (-> (select-keys opts [:new-graph?])
+                            (assoc :verbose (boolean (:verbose opts))
+                                   :extracted-block-ids *extracted-block-ids
+                                   :update-progress? false))
+        loop-t0 (perf/now-ms)]
+    (perf/record-meta! repo-url :supported-files total)
     (when (seq delete-data) (db/transact! repo-url delete-data {:delete-files? true}))
     (state/set-current-repo! repo-url)
-    (state/set-parsing-state! {:total (count supported-files)})
+    (state/set-parsing-state! {:total total :finished 0})
     ;; Synchronous for tests for not breaking anything
     (if util/node-test?
       (do
@@ -198,52 +210,65 @@
                                                (select-keys opts [:new-graph? :verbose])
                                                :skip-db-transact? false)))
         (after-parse repo-url re-render? re-render-opts opts graph-added-chan))
-      (async/go-loop [tx []]
+      (async/go-loop [tx []
+                      last-yield-at loop-t0]
         (if-let [item (async/<! chan)]
           (let [[idx file] item
                 whiteboard? (gp-config/whiteboard? (:file/path file))
-                yield-for-ui? (or (not large-graph?)
-                                  (zero? (rem idx 10))
-                                  (<= (- total idx) 10)
-                                  whiteboard?)]
-            (state/set-parsing-state! (fn [m]
-                                        (assoc m :current-parsing-file (:file/path file))))
-
-            (when yield-for-ui? (async/<! (async/timeout 1)))
-
-            (let [opts' (-> (select-keys opts [:new-graph? :verbose])
-                            (assoc :extracted-block-ids *extracted-block-ids))
-                  ;; whiteboards might have conflicting block IDs so that db transaction could be failed
-                  opts' (if whiteboard?
-                          (assoc opts' :skip-db-transact? false)
-                          opts')
-                  result (parse-and-load-file! repo-url file opts')
-                  page-name (some (fn [x] (when (and (map? x) (:block/original-name x)
-                                                     (= (:file/path file) (:file/path (:block/file x))))
-                                            (:block/name x))) result)
-                  page-exists? (and page-name (get @*page-names page-name))
-                  tx' (cond
-                        whiteboard? tx
-                        page-exists? (do
-                                       (state/pub-event! [:notification/show
-                                                          {:content [:div
-                                                                     (util/format "The file \"%s\" will be skipped because another file \"%s\" has the same page title."
-                                                                                  (:file/path file)
-                                                                                  (get @*page-name->path page-name))]
-                                                           :status :warning
-                                                           :clear? false}])
-                                       tx)
-                        :else (concat tx result))
-                  _ (when (and page-name (not page-exists?))
-                      (swap! *page-names conj page-name)
-                      (swap! *page-name->path assoc page-name (:file/path file)))
-                  tx' (if (or whiteboard? (zero? (rem (inc idx) 100)))
-                        (do (db/transact! repo-url tx' {:from-disk? true})
-                            [])
-                        tx')]
-              (recur tx')))
+                now (perf/now-ms)
+                yield-for-ui? (or whiteboard?
+                                  (>= (- now last-yield-at) ui-yield-interval-ms))
+                last-yield-at' (if yield-for-ui?
+                                 (do
+                                   (state/set-parsing-state! (fn [m]
+                                                               (assoc m
+                                                                      :current-parsing-file (:file/path file)
+                                                                      :finished idx)))
+                                   (let [t-yield (perf/now-ms)]
+                                     (async/<! (async/timeout 1))
+                                     (perf/record-duration! repo-url :parse/ui-yield (- (perf/now-ms) t-yield)))
+                                   (perf/now-ms))
+                                 last-yield-at)
+                opts' (if whiteboard?
+                        (assoc base-parse-opts :skip-db-transact? false)
+                        base-parse-opts)
+                t-parse (perf/now-ms)
+                result (parse-and-load-file! repo-url file opts')
+                parse-ms (- (perf/now-ms) t-parse)
+                _ (perf/record-duration! repo-url :parse/file parse-ms)
+                _ (perf/record-slow-file! repo-url (:file/path file) parse-ms)
+                page-name (some (fn [x] (when (and (map? x) (:block/original-name x)
+                                                   (= (:file/path file) (:file/path (:block/file x))))
+                                          (:block/name x))) result)
+                page-exists? (and page-name (get @*page-names page-name))
+                tx' (cond
+                      whiteboard? tx
+                      page-exists? (do
+                                     (state/pub-event! [:notification/show
+                                                        {:content [:div
+                                                                   (util/format "The file \"%s\" will be skipped because another file \"%s\" has the same page title."
+                                                                                (:file/path file)
+                                                                                (get @*page-name->path page-name))]
+                                                         :status :warning
+                                                         :clear? false}])
+                                     tx)
+                      :else (into tx result))
+                _ (when (and page-name (not page-exists?))
+                    (swap! *page-names conj page-name)
+                    (swap! *page-name->path assoc page-name (:file/path file)))
+                tx' (if (or whiteboard? (zero? (rem (inc idx) parse-batch-size)))
+                      (let [t-tx (perf/now-ms)]
+                        (db/transact! repo-url tx' tx-meta)
+                        (perf/record-duration! repo-url :db/transact (- (perf/now-ms) t-tx))
+                        [])
+                      tx')]
+            (recur tx' last-yield-at'))
           (do
-            (when (seq tx) (db/transact! repo-url tx {:from-disk? true}))
+            (when (seq tx)
+              (let [t-tx (perf/now-ms)]
+                (db/transact! repo-url tx tx-meta)
+                (perf/record-duration! repo-url :db/transact (- (perf/now-ms) t-tx))))
+            (perf/record-duration! repo-url :parse/loop-wall (- (perf/now-ms) loop-t0))
             (after-parse repo-url re-render? re-render-opts opts graph-added-chan)))))
     graph-added-chan))
 
@@ -339,8 +364,9 @@
             (parse-files-and-load-to-db! repo-url nfs-files
                                          (assoc options
                                                 :refresh? refresh?
+                                                :new-graph? new-graph?
                                                 :re-render-opts {:clear-all-query-state? true}))
-            (load-contents add-or-modify-files options)))))))
+            (load-contents add-or-modify-files (assoc options :new-graph? new-graph?))))))))
 
 (defn remove-repo!
   [{:keys [url] :as repo}]

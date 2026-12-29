@@ -149,6 +149,9 @@
   [db-name]
   (let [[db-sanitized-name db-full-path] (get-db-full-path db-name)]
     (try (let [db (sqlite3 db-full-path nil)]
+           (.pragma db "journal_mode = WAL")
+           (.pragma db "synchronous = NORMAL")
+           (.pragma db "temp_store = MEMORY")
            (create-blocks-table! db db-name)
            (create-blocks-fts-table! db db-name)
            (create-pages-table! db db-name)
@@ -407,6 +410,46 @@
           _ (.run ^object stmt)
           stmt (prepare database "delete from pages_fts;" repo)]
       (.run ^object stmt))))
+
+(defn- drop-fts-triggers!
+  [db]
+  (.exec ^object db
+         "DROP TRIGGER IF EXISTS blocks_ad;
+          DROP TRIGGER IF EXISTS blocks_ai;
+          DROP TRIGGER IF EXISTS blocks_au;
+          DROP TRIGGER IF EXISTS pages_ad;
+          DROP TRIGGER IF EXISTS pages_ai;
+          DROP TRIGGER IF EXISTS pages_au;"))
+
+(defn rebuild-indice!
+  "Bulk-rebuilds blocks, pages, and their FTS5 virtual tables in a single
+  transaction without per-row trigger overhead."
+  [repo ^js blocks-js ^js pages-js]
+  (when-let [db (get-or-open-db repo)]
+    (let [insert-block (prepare db "INSERT OR REPLACE INTO blocks (id, uuid, content, page) VALUES (@id, @uuid, @content, @page)" repo)
+          insert-page (prepare db "INSERT OR REPLACE INTO pages (id, uuid, content) VALUES (@id, @uuid, @content)" repo)
+          run-rebuild (.transaction ^object db
+                                    (fn []
+                                      (drop-fts-triggers! db)
+                                      (.exec ^object db
+                                             "DELETE FROM blocks;
+                                              DELETE FROM blocks_fts;
+                                              DELETE FROM pages;
+                                              DELETE FROM pages_fts;")
+                                      (when blocks-js
+                                        (dotimes [i (.-length blocks-js)]
+                                          (.run ^object insert-block (aget blocks-js i))))
+                                      (when pages-js
+                                        (dotimes [i (.-length pages-js)]
+                                          (.run ^object insert-page (aget pages-js i))))
+                                      (.exec ^object db
+                                             "INSERT INTO blocks_fts (rowid, uuid, content, page)
+                                              SELECT id, uuid, content, page FROM blocks;
+                                              INSERT INTO pages_fts (rowid, uuid, content)
+                                              SELECT id, uuid, content FROM pages;")
+                                      (add-blocks-fts-triggers! db repo)
+                                      (add-pages-fts-triggers! db repo)))]
+      (run-rebuild))))
 
 (defn query
   [repo sql]

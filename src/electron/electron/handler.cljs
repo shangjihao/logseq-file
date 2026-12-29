@@ -321,11 +321,7 @@
   (search/search-pages repo q opts))
 
 (defmethod handle :rebuild-indice [_window [_ repo block-data page-data]]
-  (search/truncate-blocks-table! repo)
-  ;; unneeded serialization
-  (search/upsert-blocks! repo (bean/->js block-data))
-  (search/truncate-pages-table! repo)
-  (search/upsert-pages! repo (bean/->js page-data))
+  (search/rebuild-indice! repo (bean/->js block-data) (bean/->js page-data))
   [])
 
 (defmethod handle :transact-blocks [_window [_ repo data]]
@@ -803,12 +799,16 @@
     (.handle ipcMain main-channel
              (fn [^js event args-js]
                (try
-                 (let [message (bean/->clj args-js)]
-                   ;; Be careful with the return values of `handle` defmethods.
-                   ;; Values that are not non-JS objects will cause this
-                   ;; exception -
-                   ;; https://www.electronjs.org/docs/latest/breaking-changes#behavior-changed-sending-non-js-objects-over-ipc-now-throws-an-exception
-                   (bean/->js (handle (or (utils/get-win-from-sender event) window) message)))
+                 (if (= "rebuild-indice" (aget args-js 0))
+                   (do
+                     (search/rebuild-indice! (aget args-js 1) (aget args-js 2) (aget args-js 3))
+                     #js [])
+                   (let [message (bean/->clj args-js)]
+                     ;; Be careful with the return values of `handle` defmethods.
+                     ;; Values that are not non-JS objects will cause this
+                     ;; exception -
+                     ;; https://www.electronjs.org/docs/latest/breaking-changes#behavior-changed-sending-non-js-objects-over-ipc-now-throws-an-exception
+                     (bean/->js (handle (or (utils/get-win-from-sender event) window) message))))
                  (catch :default e
                    (when-not (contains? #{"mkdir" "stat"} (nth args-js 0))
                      (logger/error "IPC error: " {:event event

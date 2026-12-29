@@ -4,6 +4,7 @@
             [frontend.db :as db]
             [frontend.state :as state]
             [frontend.util :as util]
+            [frontend.util.perf :as perf]
             ["fuse.js" :as fuse]
             [frontend.util.property :as property]))
 
@@ -66,18 +67,48 @@
   ;; TODO: Remove repo effects fns further up the call stack. db fns need standardization on taking connection
   #_:clj-kondo/ignore
   [repo]
-  (->> (db/get-all-block-contents)
-       (map block->index)
-       (remove nil?)
-       (bean/->js)))
+  (let [electron? (util/electron?)
+        max-length (state/block-content-max-length (or repo (state/get-current-repo)))
+        remove-accents? (state/enable-search-remove-accents?)
+        built-in-names (when electron? (property/built-in-property-names))
+        t0 (perf/now-ms)
+        blocks (db/get-all-block-contents)
+        _ (perf/record-duration! repo :search/db-scan-blocks (- (perf/now-ms) t0))
+        _ (perf/record-meta! repo :blocks-count (count blocks))
+        out #js []]
+    (doseq [{:block/keys [uuid page content format] :as block} blocks]
+      (if electron?
+        (when-not (> (count content) max-length)
+          (let [cleaned (property/remove-built-in-properties (or format :markdown) content built-in-names)]
+            (when-not (string/blank? cleaned)
+              (.push out #js {:id (:db/id block)
+                              :uuid (str uuid)
+                              :page page
+                              :content (util/search-normalize cleaned remove-accents?)}))))
+        (when-not (string/blank? content)
+          (.push out #js {:id (:db/id block)
+                          :uuid (str uuid)
+                          :page page
+                          :content content}))))
+    out))
 
 (defn build-pages-indice
   [repo]
-  (->> (db/get-all-pages repo)
-       (map #(db/entity (:db/id %))) ;; get full file-content
-       (map page->index)
-       (remove nil?)
-       (bean/->js)))
+  (let [max-page-len (* (state/block-content-max-length (or repo (state/get-current-repo))) 10)
+        remove-accents? (state/enable-search-remove-accents?)
+        out #js []]
+    (doseq [p (db/get-all-pages repo)]
+      (let [{:block/keys [uuid original-name] :as page} (db/entity (:db/id p))
+            content (some-> (:block/file page) :file/content)]
+        (when (and content
+                   (not (string/blank? original-name))
+                   (not (> (count content) max-page-len)))
+          (.push out #js {:id (:db/id page)
+                          :uuid (str uuid)
+                          :content (util/search-normalize
+                                    (str "$pfts_f6ld>$ " original-name " $<pfts_f6ld$ " content)
+                                    remove-accents?)}))))
+    out))
 
 (defn make-blocks-indice!
   ([repo] (make-blocks-indice! repo (build-blocks-indice repo)))
