@@ -362,27 +362,62 @@
   [format content]
   (remove-property format "id" content false))
 
+(defn built-in-property-names
+  "Returns a set of lowercase non-blank built-in property name strings."
+  []
+  (->> (built-in-properties)
+       (map (comp string/lower-case name))
+       (remove string/blank?)
+       set))
+
+(defn- matched-built-in-key
+  [line built-in-names]
+  (let [s (string/triml line)]
+    (if (string/starts-with? s ":")
+      (when-let [idx (string/index-of s ":" 1)]
+        (let [k (string/lower-case (subs s 1 idx))]
+          (when (contains? built-in-names k) k)))
+      (when-let [idx (string/index-of s (str gp-property/colons " "))]
+        (let [k (string/lower-case (subs s 0 idx))]
+          (when (contains? built-in-names k) k))))))
+
 ;; FIXME: remove only from the properties area, not other blocks such as
 ;; code blocks, quotes, etc.
 ;; Currently, this function will do nothing if the content is a code block.
 ;; The future plan is to separate those properties from the block' content.
 (defn remove-built-in-properties
-  [format content]
-  (let [trim-content (some-> content string/trim)]
-    (if (or
-         (and (= format :markdown)
-              (string/starts-with? trim-content "```")
-              (string/ends-with? trim-content "```"))
-         (and (= format :org)
-              (string/starts-with? trim-content "#+BEGIN_SRC")
-              (string/ends-with? trim-content "#+END_SRC")))
-      content
-      (let [built-in-properties* (built-in-properties)
-            content (reduce (fn [content key]
-                              (remove-property format key content)) content built-in-properties*)]
-        (if (= format :org)
-          (string/replace-first content (re-pattern ":PROPERTIES:\n:END:\n*") "")
-          content)))))
+  ([format content]
+   (remove-built-in-properties format content (built-in-property-names)))
+  ([format content built-in-names]
+   (if (or (not (string? content))
+           (not (string/includes? content ":"))
+           (and (= format :org) (not (gp-property/contains-properties? content))))
+     content
+     (let [trim-content (string/trim content)]
+       (if (or
+            (and (= format :markdown)
+                 (string/starts-with? trim-content "```")
+                 (string/ends-with? trim-content "```"))
+            (and (= format :org)
+                 (string/starts-with? trim-content "#+BEGIN_SRC")
+                 (string/ends-with? trim-content "#+END_SRC")))
+         content
+         (let [lines (string/split-lines content)
+               [kept removed]
+               (reduce (fn [[acc removed] line]
+                         (if-let [k (matched-built-in-key line built-in-names)]
+                           (if (contains? removed k)
+                             [(conj! acc line) removed]
+                             [acc (conj removed k)])
+                           [(conj! acc line) removed]))
+                       [(transient []) #{}]
+                       lines)
+               content' (if (empty? removed)
+                          content
+                          (string/join "\n" (persistent! kept)))]
+           (if (= format :org)
+             (string/replace-first content' (re-pattern ":PROPERTIES:\n:END:\n*") "")
+             content')))))))
 
 (defn add-page-properties
   [page-format properties-content properties]

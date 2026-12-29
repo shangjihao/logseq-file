@@ -69,11 +69,12 @@
   (let [electron? (util/electron?)
         max-length (state/block-content-max-length (or repo (state/get-current-repo)))
         remove-accents? (state/enable-search-remove-accents?)
+        built-in-names (when electron? (property/built-in-property-names))
         out #js []]
     (doseq [{:block/keys [uuid page content format] :as block} (db/get-all-block-contents)]
       (if electron?
         (when-not (> (count content) max-length)
-          (let [cleaned (property/remove-built-in-properties (or format :markdown) content)]
+          (let [cleaned (property/remove-built-in-properties (or format :markdown) content built-in-names)]
             (when-not (string/blank? cleaned)
               (.push out #js {:id (:db/id block)
                               :uuid (str uuid)
