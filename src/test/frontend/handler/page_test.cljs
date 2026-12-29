@@ -119,4 +119,74 @@
        ["#logseq/foo bla [[logseq/foo]] bla [[file:./pages/logseq.foo.org][logseq/foo]] bla #logseq/foo" "logseq/foo" "logseq/bar"]
        "#logseq/bar bla [[logseq/bar]] bla [[file:./pages/logseq.bar.org][logseq/bar]] bla #logseq/bar"))
 
+(deftest test-unlink-page-ref
+  (are [x y] (= (let [[content page-name] x]
+                  (page-handler/unlink-page-ref content page-name))
+                y)
+    ["bla [[foo]] bla" "foo"] "bla foo bla"
+    ["bla [[Foo Bar]] bla" "foo bar"] "bla Foo Bar bla"
+    ["bla [[C++]] and [[foo (bar)]]" "c++"] "bla C++ and [[foo (bar)]]"
+    ["bla [[C++]] and [[foo (bar)]]" "foo (bar)"] "bla [[C++]] and foo (bar)"
+    ["bla [[logseq/foo]] bla" "logseq/foo"] "bla logseq/foo bla"
+    ["bla [[foobar]] bla" "foo"] "bla [[foobar]] bla"
+    ["bla [[file:./foo.org][foo]] bla" "foo"] "bla foo bla"
+    ["bla [[file:./pages/logseq.foo.org][custom label]] bla [[logseq/foo]]" "logseq/foo"]
+    "bla custom label bla logseq/foo"))
+
+(deftest test-remove-tag-ref
+  (are [x y] (= (let [[content page-name] x]
+                  (page-handler/remove-tag-ref content page-name))
+                y)
+    ["#[[foo bar]]" "foo bar"] ""
+    ["hello #[[foo bar]] world" "foo bar"] "hello world"
+    ["hello #[[foo bar]]" "foo bar"] "hello"
+    ["#[[foo bar]] world" "foo bar"] "world"
+    ["#[[Foo Bar]]" "foo bar"] ""
+    ["hello #[[C++]] world" "c++"] "hello world"
+    ["#foo" "foo"] ""
+    ["hello #foo world" "foo"] "hello world"
+    ["#foo #foobar bar#foo" "foo"] "#foobar bar#foo"
+    ["line1 #[[foo]]\nline2" "foo"] "line1\nline2"
+    ["两份健康 #中文 看来" "中文"] "两份健康 看来"
+    ["两份健康 #[[旧笔记]] 看来" "旧笔记"] "两份健康 看来"))
+
+(deftest test-remove-tags-property-ref
+  (are [x y] (= (let [[content page-name format] x]
+                  (page-handler/remove-tags-property-ref content page-name format))
+                y)
+    ["tags:: [[旧笔记]]" "旧笔记" :markdown] ""
+    ["title:: A\ntags:: [[旧笔记]]\nauthor:: B" "旧笔记" :markdown] "title:: A\nauthor:: B"
+    ["tags:: [[A]], [[旧笔记]], [[B]]" "旧笔记" :markdown] "tags:: [[A]], [[B]]"
+    ["tags:: [[旧笔记]], [[B]]" "旧笔记" :markdown] "tags:: [[B]]"
+    ["tags:: [[A]], [[旧笔记]]" "旧笔记" :markdown] "tags:: [[A]]"
+    ["tags:: 旧笔记, 其他" "旧笔记" :markdown] "tags:: 其他"
+    ["tags:: #[[旧笔记]], #其他" "旧笔记" :markdown] "tags:: #其他"
+    ["tags:: [[My Tag]], [[Other]]" "my tag" :markdown] "tags:: [[Other]]"
+    [":PROPERTIES:\n:tags: [[旧笔记]]\n:END:" "旧笔记" :org] ""
+    [":PROPERTIES:\n:title: A\n:tags: [[旧笔记]], [[B]]\n:END:" "旧笔记" :org]
+    ":PROPERTIES:\n:title: A\n:tags: [[B]]\n:END:"
+    ["#+tags: [[旧笔记]]" "旧笔记" :org] ""
+    ["#+tags: [[旧笔记]], [[B]]" "旧笔记" :org] "#+tags: [[B]]"))
+
+(deftest test-remove-page-refs-from-content
+  (are [x y] (= (let [[content page-name format] x]
+                  (page-handler/remove-page-refs-from-content content page-name format))
+                y)
+    ["tags:: [[旧笔记]], [[保留]]\nsee [[旧笔记]] and #[[旧笔记]] end" "旧笔记" :markdown]
+    "tags:: [[保留]]\nsee 旧笔记 and end"
+
+    ["related:: [[旧笔记]]\n#旧笔记 text" "旧笔记" :markdown]
+    "related:: 旧笔记\ntext"))
+
+(deftest test-remove-page-ref-from-properties
+  (are [x y] (= (let [[props page-name format] x]
+                  (page-handler/remove-page-ref-from-properties props page-name format))
+                y)
+    [{:tags #{"旧笔记" "其他"}} "旧笔记" :markdown] {:tags #{"其他"}}
+    [{:tags #{"旧笔记"}} "旧笔记" :markdown] {}
+    [{:tags ["旧笔记"]} "旧笔记" :markdown] {}
+    [{:tags "旧笔记"} "旧笔记" :markdown] {}
+    [{:related "see [[旧笔记]] #[[旧笔记]]"} "旧笔记" :markdown] {:related "see 旧笔记"}))
+
+
 #_(cljs.test/test-ns 'frontend.handler.page-test)

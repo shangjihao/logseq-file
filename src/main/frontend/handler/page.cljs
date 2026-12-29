@@ -310,6 +310,144 @@
                      f))
                  form))
 
+(defn- tag-item-matches?
+  [item target-lc]
+  (when (string? item)
+    (let [s (-> (string/trim item)
+                (string/replace #"^#" "")
+                (string/replace #"^\[\[" "")
+                (string/replace #"\]\]$" "")
+                (string/trim))]
+      (= (util/page-name-sanity-lc s) target-lc))))
+
+(defn unlink-page-ref
+  "Replace [[page-name]] (and Org file links to page-name) with plain text,
+   preserving the written casing inside brackets."
+  [content page-name]
+  (if (and (string? content) (not (string/blank? page-name)))
+    (let [trimmed (string/trim page-name)
+          org-name (if (string/includes? trimmed "/")
+                     (string/replace trimmed "/" ".")
+                     trimmed)
+          org-pattern (re-pattern
+                       (str "(?i)\\[\\[file:\\.*/.*"
+                            (util/escape-regex-chars org-name)
+                            "\\.org\\]\\[(.*?)\\]\\]"))
+          ref-pattern (re-pattern
+                       (str "(?i)\\[\\[("
+                            (util/escape-regex-chars trimmed)
+                            ")\\]\\]"))]
+      (-> content
+          (string/replace org-pattern (fn [[_ label]] label))
+          (string/replace ref-pattern (fn [[_ matched-name]] matched-name))))
+    content))
+
+(defn- remove-tag-ref-in-line
+  [line bracket-tag-re bare-tag-re]
+  (let [[_ indent body] (re-find #"^([ \t]*)(.*)$" line)
+        body' (-> body
+                  (string/replace bracket-tag-re (fn [[_ lhs]] lhs))
+                  (string/replace bare-tag-re (fn [[_ lhs]] lhs)))]
+    (if (= body body')
+      line
+      (let [cleaned (-> body'
+                        (string/replace #"[ \t]{2,}" " ")
+                        (string/replace #"^[ \t]+|[ \t]+$" ""))]
+        (if (string/blank? cleaned)
+          ""
+          (str indent cleaned))))))
+
+(defn remove-tag-ref
+  "Remove #[[page-name]] and #page-name hashtags from content, collapsing
+   redundant horizontal whitespace while preserving line breaks."
+  [content page-name]
+  (if (and (string? content) (not (string/blank? page-name)))
+    (let [escaped (util/escape-regex-chars (string/trim page-name))
+          bracket-tag-re (re-pattern (str "(?i)(^|[ \\t])#\\[\\[" escaped "\\]\\]"))
+          bare-tag-re (re-pattern (str "(?i)(^|[ \\t])#" escaped "(?=[,\\.]*($|[ \\t]))"))]
+      (->> (string/split content #"\n" -1)
+           (map #(remove-tag-ref-in-line % bracket-tag-re bare-tag-re))
+           (string/join "\n")))
+    content))
+
+(defn remove-tags-property-ref
+  "Remove page-name from tags:: / :tags: / #+tags: property lines.
+   Drops the entire tags property line (and empty Org :PROPERTIES: drawer)
+   when no tags remain."
+  [content page-name format]
+  (if (and (string? content) (not (string/blank? page-name)))
+    (let [target-lc (util/page-name-sanity-lc page-name)
+          tags-line-re #"(?i)^(\s*(?:tags::|:tags:|#\+tags:)\s*)(.*)$"
+          updated (->> (string/split content #"\n" -1)
+                       (keep (fn [line]
+                               (if-let [[_ prefix value] (re-find tags-line-re line)]
+                                 (let [remaining (->> (string/split value #",")
+                                                      (map string/trim)
+                                                      (remove string/blank?)
+                                                      (remove #(tag-item-matches? % target-lc)))]
+                                   (when (seq remaining)
+                                     (str prefix (string/join ", " remaining))))
+                                 line)))
+                       (string/join "\n"))]
+      (if (= :org format)
+        (-> updated
+            (property/remove-empty-properties)
+            (string/replace #"\n+$" ""))
+        updated))
+    content))
+
+(defn remove-page-refs-from-content
+  "Clean up all references to a deleted page from block content:
+   tags:: entries, #[[page]]/#page hashtags, and [[page]] links."
+  [content page-name format]
+  (if (and (string? content) (not (string/blank? page-name)))
+    (-> content
+        (remove-tags-property-ref page-name format)
+        (remove-tag-ref page-name)
+        (unlink-page-ref page-name))
+    content))
+
+(defn remove-page-ref-from-properties
+  "Remove references to a deleted page from a block's :block/properties map."
+  [properties page-name format]
+  (if (and (map? properties) (not (string/blank? page-name)))
+    (let [target-lc (util/page-name-sanity-lc page-name)]
+      (reduce-kv
+       (fn [acc k v]
+         (cond
+           (= k :tags)
+           (cond
+             (coll? v)
+             (let [remaining (into (empty v)
+                                   (remove #(tag-item-matches? (str %) target-lc) v))]
+               (if (seq remaining)
+                 (assoc acc k remaining)
+                 acc))
+
+             (string? v)
+             (if (tag-item-matches? v target-lc)
+               acc
+               (assoc acc k v))
+
+             :else
+             (assoc acc k v))
+
+           (string? v)
+           (assoc acc k (remove-page-refs-from-content v page-name format))
+
+           (coll? v)
+           (assoc acc k (into (empty v)
+                              (map #(if (string? %)
+                                      (remove-page-refs-from-content % page-name format)
+                                      %)
+                                   v)))
+
+           :else
+           (assoc acc k v)))
+       {}
+       properties))
+    properties))
+
 (defn favorited?
   [page-name]
   (let [favorites (->> (:favorites (state/get-config))
