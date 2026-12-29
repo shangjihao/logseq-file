@@ -4,6 +4,7 @@
             [frontend.db :as db]
             [frontend.state :as state]
             [frontend.util :as util]
+            [frontend.util.perf :as perf]
             ["fuse.js" :as fuse]
             [frontend.util.property :as property]))
 
@@ -70,8 +71,12 @@
         max-length (state/block-content-max-length (or repo (state/get-current-repo)))
         remove-accents? (state/enable-search-remove-accents?)
         built-in-names (when electron? (property/built-in-property-names))
+        t0 (perf/now-ms)
+        blocks (db/get-all-block-contents)
+        _ (perf/record-duration! repo :search/db-scan-blocks (- (perf/now-ms) t0))
+        _ (perf/record-meta! repo :blocks-count (count blocks))
         out #js []]
-    (doseq [{:block/keys [uuid page content format] :as block} (db/get-all-block-contents)]
+    (doseq [{:block/keys [uuid page content format] :as block} blocks]
       (if electron?
         (when-not (> (count content) max-length)
           (let [cleaned (property/remove-built-in-properties (or format :markdown) content built-in-names)]

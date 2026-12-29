@@ -1494,19 +1494,46 @@ independent of format as format specific heading characters are stripped"
 (defn get-all-block-contents
   []
   (when-let [db (conn/get-db)]
-    (into []
-          (keep (fn [datom]
-                  (let [eid (:e datom)
-                        e (d/entity db eid)]
-                    (when-not (:block/name e)
-                      (let [content (:block/content e)]
-                        (when-not (string/blank? content)
-                          {:db/id eid
-                           :block/uuid (:v datom)
-                           :block/page (:db/id (:block/page e))
-                           :block/content content
-                           :block/format (:block/format e)}))))))
-          (d/datoms db :avet :block/uuid))))
+    (let [out (transient [])
+          *cur-e (volatile! nil)
+          *uuid (volatile! nil)
+          *page (volatile! nil)
+          *content (volatile! nil)
+          *fmt (volatile! nil)
+          *is-page? (volatile! false)
+          flush! (fn []
+                   (let [e @*cur-e
+                         uuid @*uuid
+                         content @*content]
+                     (when (and e uuid (not @*is-page?) (not (string/blank? content)))
+                       (conj! out {:db/id e
+                                   :block/uuid uuid
+                                   :block/page @*page
+                                   :block/content content
+                                   :block/format @*fmt}))))]
+      (reduce (fn [_ datom]
+                (let [e (:e datom)
+                      a (:a datom)
+                      v (:v datom)]
+                  (when (not= e @*cur-e)
+                    (flush!)
+                    (vreset! *cur-e e)
+                    (vreset! *uuid nil)
+                    (vreset! *page nil)
+                    (vreset! *content nil)
+                    (vreset! *fmt nil)
+                    (vreset! *is-page? false))
+                  (case a
+                    :block/uuid (vreset! *uuid v)
+                    :block/page (vreset! *page v)
+                    :block/content (vreset! *content v)
+                    :block/format (vreset! *fmt v)
+                    :block/name (vreset! *is-page? true)
+                    nil)))
+              nil
+              (d/datoms db :eavt))
+      (flush!)
+      (persistent! out))))
 
 (defn get-all-block-avets
   []
