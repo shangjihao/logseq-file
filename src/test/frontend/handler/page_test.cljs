@@ -1,10 +1,24 @@
 (ns frontend.handler.page-test
   ;; namespace local config for private function tests
   {:clj-kondo/config {:linters {:private-call {:level :off}}}}
-  (:require [cljs.test :refer [deftest are]]
+  (:require [cljs.test :refer [deftest are testing is use-fixtures]]
             [clojure.string :as string]
-            [frontend.util :as util]
-            [frontend.handler.page :as page-handler]))
+            [frontend.db :as db]
+            [frontend.handler.page :as page-handler]
+            [frontend.handler.route :as route-handler]
+            [frontend.handler.ui :as ui-handler]
+            [frontend.modules.outliner.file :as outliner-file]
+            [frontend.state :as state]
+            [frontend.test.helper :as test-helper :refer [load-test-files]]
+            [frontend.util :as util]))
+
+(use-fixtures :each
+  {:before (fn []
+             (state/set-current-repo! test-helper/test-db)
+             (test-helper/start-test-db!))
+   :after (fn []
+            (state/set-current-repo! nil)
+            (test-helper/destroy-test-db!))})
 
 (defn- replace-page-ref!
   [content old-name new-name]
@@ -188,5 +202,46 @@
     [{:tags "旧笔记"} "旧笔记" :markdown] {}
     [{:related "see [[旧笔记]] #[[旧笔记]]"} "旧笔记" :markdown] {:related "see 旧笔记"}))
 
+(deftest test-delete-removes-backlink-refs
+  (testing "delete! with :remove-refs? true cleans up refs in other pages and syncs them"
+    (let [synced-pages (atom [])]
+      (load-test-files [{:file/path "pages/Old Note.md"
+                         :file/content "- self ref [[Old Note]]"}
+                        {:file/path "pages/Other.md"
+                         :file/content "tags:: [[Old Note]], [[Keep]]\n- see [[Old Note]] here\n- note #[[Old Note]] end"}])
+      (let [other-page-id (:db/id (db/entity [:block/name "other"]))
+            old-page-id (:db/id (db/entity [:block/name "old note"]))]
+        (with-redefs [outliner-file/sync-to-file (fn [page-ref]
+                                                   (swap! synced-pages conj (:db/id page-ref)))
+                      route-handler/redirect-to-home! (fn [] nil)
+                      ui-handler/re-render-root! (fn [] nil)]
+          (page-handler/delete! "Old Note" #() :delete-file? false :remove-refs? true))
+        (is (nil? (db/entity [:block/name "old note"])))
+        (is (= [other-page-id] @synced-pages))
+        (let [blocks (db/get-page-blocks-no-cache "other")
+              contents (set (map :block/content blocks))
+              pre-block (first (filter :block/pre-block? blocks))]
+          (is (contains? contents "see Old Note here"))
+          (is (contains? contents "note end"))
+          (is (= #{"Keep"} (set (:tags (:block/properties pre-block)))))
+          (is (not-any? (fn [b]
+                          (some #(= old-page-id (:db/id %)) (:block/refs b)))
+                        blocks)))))))
+
+(deftest test-delete-keeps-refs-when-remove-refs-false
+  (testing "delete! with default :remove-refs? false leaves other pages untouched"
+    (let [synced-pages (atom [])]
+      (load-test-files [{:file/path "pages/Old Note.md"
+                         :file/content "- content"}
+                        {:file/path "pages/Other.md"
+                         :file/content "- see [[Old Note]] here"}])
+      (with-redefs [outliner-file/sync-to-file (fn [page-ref]
+                                                 (swap! synced-pages conj (:db/id page-ref)))
+                    route-handler/redirect-to-home! (fn [] nil)
+                    ui-handler/re-render-root! (fn [] nil)]
+        (page-handler/delete! "Old Note" #() :delete-file? false))
+      (is (empty? @synced-pages))
+      (let [blocks (db/get-page-blocks-no-cache "other")]
+        (is (some #(= "see [[Old Note]] here" (:block/content %)) blocks))))))
 
 #_(cljs.test/test-ns 'frontend.handler.page-test)

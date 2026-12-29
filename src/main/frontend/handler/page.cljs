@@ -487,9 +487,53 @@
         (unfavorite-page! page-name)
         (favorite-page! page-name)))))
 
+(defn- remove-page-refs!
+  [repo page]
+  (when-let [page-id (:db/id page)]
+    (let [page-name (or (:block/original-name page) (:block/name page))
+          ref-blocks (->> (concat (:block/_refs page)
+                                  (filter :block/uuid (:block/_tags page)))
+                          (distinct)
+                          (remove #(= page-id (:db/id (:block/page %)))))
+          page-ids (atom #{})
+          tx (mapcat
+              (fn [{:db/keys [id]
+                    :block/keys [uuid content properties properties-order format]
+                    :as block}]
+                (let [content' (remove-page-refs-from-content content page-name format)
+                      properties' (remove-page-ref-from-properties properties page-name format)
+                      content-changed? (not= content' content)
+                      props-changed? (not= properties' properties)]
+                  (when (or content-changed? props-changed?)
+                    (when-let [ref-page-id (:db/id (:block/page block))]
+                      (swap! page-ids conj {:db/id ref-page-id}))
+                    (cond-> [[:db/retract id :block/refs page-id]]
+                      (some #(= page-id (:db/id %)) (:block/tags block))
+                      (conj [:db/retract id :block/tags page-id])
+
+                      content-changed?
+                      (conj {:block/uuid uuid
+                             :block/content content'})
+
+                      (and props-changed? (seq properties'))
+                      (conj {:block/uuid uuid
+                             :block/properties properties'
+                             :block/properties-order (vec (filter #(contains? properties' %)
+                                                                  (or properties-order (keys properties'))))})
+
+                      (and props-changed? (empty? properties'))
+                      (into [[:db/retract id :block/properties]
+                             [:db/retract id :block/properties-order]])))))
+              ref-blocks)]
+      (when (seq tx)
+        (db/transact! repo (vec tx))
+        (doseq [ref-page @page-ids]
+          (outliner-file/sync-to-file ref-page))))))
+
 (defn delete!
-  [page-name ok-handler & {:keys [delete-file?]
-                           :or {delete-file? true}}]
+  [page-name ok-handler & {:keys [delete-file? remove-refs?]
+                           :or {delete-file? true
+                                remove-refs? false}}]
   (route-handler/redirect-to-home!)
   (when page-name
     (when-let [repo (state/get-current-repo)]
@@ -500,6 +544,9 @@
                        [:db.fn/retractEntity [:block/uuid (:block/uuid block)]])
                      blocks)
             page (db/entity [:block/name page-name])]
+        (when (and remove-refs? page)
+          (remove-page-refs! repo page))
+
         (db/transact! tx-data)
 
         (delete-file! repo page-name delete-file?)
