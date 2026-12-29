@@ -174,7 +174,7 @@
   (async/offer! graph-added-chan true))
 
 (def ^:private parse-batch-size 500)
-(def ^:private ui-yield-interval-ms 150)
+(def ^:private ui-yield-interval-ms 500)
 
 (defn- parse-files-and-create-default-files-inner!
   [repo-url files delete-files delete-blocks re-render? re-render-opts opts]
@@ -364,8 +364,9 @@
             (parse-files-and-load-to-db! repo-url nfs-files
                                          (assoc options
                                                 :refresh? refresh?
+                                                :new-graph? new-graph?
                                                 :re-render-opts {:clear-all-query-state? true}))
-            (load-contents add-or-modify-files options)))))))
+            (load-contents add-or-modify-files (assoc options :new-graph? new-graph?))))))))
 
 (defn remove-repo!
   [{:keys [url] :as repo}]
