@@ -868,10 +868,6 @@ Similar to re-frame subscriptions"
   [page-name]
   (swap! state assoc :ui/sticky-note-page page-name))
 
-(defn sticky-note-always-on-top?
-  []
-  (boolean (:ui/sticky-note-always-on-top? @state)))
-
 (defn set-sticky-note-always-on-top!
   [pinned?]
   (swap! state assoc :ui/sticky-note-always-on-top? (boolean pinned?)))
