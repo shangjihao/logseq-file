@@ -71,8 +71,8 @@
        (ui/icon "external-link" {:size 16})]
       [:button.button.icon.cp__sticky-note-btn
        {:class        (util/classnames [{:is-pinned pinned?}])
-        :title        (t (if pinned? :sticky-note/unpin :sticky-note/pin))
-        :aria-label   (t (if pinned? :sticky-note/unpin :sticky-note/pin))
+        :title        (if pinned? (t :sticky-note/unpin) (t :sticky-note/pin))
+        :aria-label   (if pinned? (t :sticky-note/unpin) (t :sticky-note/pin))
         :aria-pressed (boolean pinned?)
         :on-click     #(sticky-note/toggle-always-on-top!
                         pinned?
