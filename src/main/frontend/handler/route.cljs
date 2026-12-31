@@ -17,11 +17,14 @@
             [frontend.context.i18n :refer [t]]))
 
 (defn redirect-to-sticky-note-page!
-  "Navigate directly to the sticky-note locked page using replace-state."
+  "Navigate directly to the sticky-note locked page using replace-state.
+   No-ops if called before `rfe/start!` finishes initializing `rfe/history`."
   ([]
    (redirect-to-sticky-note-page! (state/get-sticky-note-page)))
   ([page-name]
-   (when (and (string? page-name) (not (string/blank? page-name)))
+   (when (and (string? page-name)
+              (not (string/blank? page-name))
+              @rfe/history)
      (rfe/replace-state :page {:name page-name} nil))
    nil))
 

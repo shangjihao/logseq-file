@@ -30,7 +30,9 @@
         :route-changed (select-keys route [:template :path :parameters]))))
 
    ;; set to false to enable HistoryAPI
-   {:use-fragment true}))
+   {:use-fragment true})
+  (when (state/sticky-note?)
+    (route-handler/redirect-to-sticky-note-page!)))
 
 (defn display-welcome-message
   []

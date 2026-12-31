@@ -150,8 +150,10 @@ foo:: bar
 (deftest sticky-note-set-route-match-guard-test
   (testing "redirects back to locked page when set-route-match! receives non-locked route"
     (let [calls (atom [])
-          orig @state/state]
+          orig @state/state
+          orig-history @rfe/history]
       (try
+        (reset! rfe/history {:router :stub})
         (swap! state/state assoc
                :ui/sticky-note? true
                :ui/sticky-note-page "My Page"
@@ -161,6 +163,7 @@ foo:: bar
           (is (nil? (:route-match @state/state)))
           (is (= [[:replace :page {:name "My Page"} nil]] @calls)))
         (finally
+          (reset! rfe/history orig-history)
           (reset! state/state orig))))))
 
 (deftest sticky-note-redirect-to-page-no-recent-pollution-test
@@ -178,5 +181,22 @@ foo:: bar
           (is (empty? @recent-calls)))
         (finally
           (reset! state/state orig))))))
+
+(deftest sticky-note-set-route-match-before-history-init-test
+  (testing "does not crash when set-route-match! runs during rfe/start! while rfe/history is nil"
+    (let [orig @state/state
+          orig-history @rfe/history]
+      (try
+        (reset! rfe/history nil)
+        (swap! state/state assoc
+               :ui/sticky-note? true
+               :ui/sticky-note-page "My Page"
+               :route-match nil)
+        (is (nil? (route-handler/set-route-match! {:data {:name :home} :path-params {}})))
+        (is (nil? (:route-match @state/state)))
+        (finally
+          (reset! rfe/history orig-history)
+          (reset! state/state orig))))))
+
 
 
