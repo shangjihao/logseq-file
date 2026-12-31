@@ -103,7 +103,8 @@
     (update result :block/properties #(apply dissoc % gp-property/editable-linkable-built-in-properties))))
 
 (defn- build-page-map
-  [properties invalid-properties properties-text-values file page page-name {:keys [date-formatter db from-page]}]
+  [properties invalid-properties properties-text-values file page page-name
+   {:keys [date-formatter db from-page] :file/keys [created-at last-modified-at]}]
   (let [[*valid-properties *invalid-properties]
         ((juxt filter remove)
          (fn [[k _v]] (gp-property/valid-property-name? (str k))) properties)
@@ -119,6 +120,12 @@
                 (extract-page-alias-and-tags page page-name properties))]
     (cond->
       page-m
+
+      (and (integer? created-at) (pos? created-at))
+      (assoc :block/created-at created-at)
+
+      (and (integer? last-modified-at) (pos? last-modified-at))
+      (assoc :block/updated-at last-modified-at)
 
       (seq valid-properties)
       (assoc :block/properties valid-properties
@@ -171,10 +178,16 @@
           blocks (map (fn [block]
                         (if (contains? #{"macro"} (:block/type block))
                           block
-                          (let [block-ref-pages (seq (:block/refs block))
+                          (let [strip-self-ts (fn [ref]
+                                                (if (and (map? ref) (= page-name (:block/name ref)))
+                                                  (dissoc ref :block/created-at :block/updated-at)
+                                                  ref))
+                                block-ref-pages (some->> (seq (:block/refs block))
+                                                         (map strip-self-ts))
                                 page-lookup-ref [:block/name page-name]
                                 block-path-ref-pages (->> (cons page-lookup-ref (seq (:block/path-refs block)))
-                                                          (remove nil?))]
+                                                          (remove nil?)
+                                                          (map strip-self-ts))]
                             (when block-ref-pages
                               (swap! ref-pages set/union (set block-ref-pages)))
                             (-> block
@@ -250,7 +263,7 @@
    Whiteboard page edn is a subset of page schema
    - it will only contain a single page (for now). The page properties are stored under :logseq.tldraw.* properties and contain 'bindings' etc
    - blocks will be adapted to tldraw shapes. All blocks's parent is the given page."
-  [file content {:keys [verbose] :or {verbose true}}]
+  [file content {:keys [verbose] :file/keys [created-at last-modified-at] :or {verbose true}}]
   (let [_ (when verbose (println "Parsing start: " file))
         {:keys [pages blocks]} (gp-util/safe-read-string content)
         blocks (map
@@ -271,7 +284,12 @@
                            :block/type "whiteboard"
                            :block/file {:file/path (gp-util/path-normalize file)}}
                           serialized-page)
-        page-block (gp-whiteboard/migrate-page-block page-block)
+        page-block (cond-> (gp-whiteboard/migrate-page-block page-block)
+                     (and (integer? created-at) (pos? created-at))
+                     (assoc :block/created-at created-at)
+
+                     (and (integer? last-modified-at) (pos? last-modified-at))
+                     (assoc :block/updated-at last-modified-at))
         blocks (->> blocks
                     (map gp-whiteboard/migrate-shape-block)
                     (map #(merge % (gp-whiteboard/with-whiteboard-block-props % page-name))))
@@ -294,5 +312,5 @@
     (->> (concat pages ref-pages)
          (group-by :block/name)
          vals
-         (map (partial apply merge))
+         (map #(apply merge (reverse %)))
          (with-block-uuid))))

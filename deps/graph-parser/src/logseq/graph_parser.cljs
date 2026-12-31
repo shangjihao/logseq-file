@@ -80,19 +80,27 @@ Options available:
 * :extract-options - Options map to pass to extract/extract"
   ([conn file content] (parse-file conn file content {}))
   ([conn file content {:keys [new? delete-blocks-fn extract-options skip-db-transact?]
+                       :file/keys [created-at last-modified-at]
                        :or {new? true
                             delete-blocks-fn (constantly [])
                             skip-db-transact? false}
                        :as options}]
    (let [format (gp-util/get-format file)
          file-content [{:file/path file}]
+         file-created-at (when (and (integer? created-at) (pos? created-at)) created-at)
+         file-last-modified-at (when (and (integer? last-modified-at) (pos? last-modified-at)) last-modified-at)
          {:keys [tx ast]}
-         (let [extract-options' (merge {:block-pattern (gp-config/get-block-pattern format)
-                                        :date-formatter "MMM do, yyyy"
-                                        :uri-encoded? false
-                                        :filename-format :legacy}
-                                       extract-options
-                                       {:db @conn})
+         (let [extract-options' (cond-> (merge {:block-pattern (gp-config/get-block-pattern format)
+                                                :date-formatter "MMM do, yyyy"
+                                                :uri-encoded? false
+                                                :filename-format :legacy}
+                                               extract-options
+                                               {:db @conn})
+                                  file-created-at
+                                  (assoc :file/created-at file-created-at)
+
+                                  file-last-modified-at
+                                  (assoc :file/last-modified-at file-last-modified-at))
                {:keys [pages blocks ast]
                 :or   {pages []
                        blocks []
@@ -120,9 +128,14 @@ Options available:
             :ast ast})
          tx (concat tx [(cond-> {:file/path file
                                  :file/content content}
-                                new?
-                                ;; TODO: use file system timestamp?
-                                (assoc :file/created-at (date-time-util/time-ms)))])
+                          file-created-at
+                          (assoc :file/created-at file-created-at)
+
+                          (and new? (nil? file-created-at))
+                          (assoc :file/created-at (date-time-util/time-ms))
+
+                          file-last-modified-at
+                          (assoc :file/last-modified-at file-last-modified-at))])
          tx' (gp-util/fast-remove-nils tx)
          result (if skip-db-transact?
                   tx'

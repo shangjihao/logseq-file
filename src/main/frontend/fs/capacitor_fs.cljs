@@ -214,10 +214,18 @@
 
 (defn- write-file-impl!
   [repo dir rpath content {:keys [ok-handler error-handler old-content skip-compare?]} stat]
-  (let [fpath (path/path-join dir rpath)]
+  (let [fpath (path/path-join dir rpath)
+        stat-after-write #(p/catch
+                           (.stat Filesystem (clj->js {:path fpath}))
+                           (fn [_e] nil))]
     (if (or (string/blank? repo) skip-compare?)
       (p/catch
-       (p/let [result (<write-file-with-utf8 fpath content)]
+       (p/let [result (<write-file-with-utf8 fpath content)
+               post-stat (when (and (not (string/blank? repo)) (some? dir))
+                           (stat-after-write))
+               mtime (some-> post-stat (js->clj :keywordize-keys true) :mtime)]
+         (when mtime
+           (db/set-file-timestamps! repo rpath nil mtime))
          (when ok-handler
            (ok-handler repo fpath result)))
        (fn [error]
@@ -246,11 +254,13 @@
           :else
           (->
            (p/let [result (<write-file-with-utf8 fpath content)
-                   mtime (-> (js->clj stat :keywordize-keys true)
-                             :mtime)]
+                   post-stat (stat-after-write)
+                   mtime (some-> (or post-stat (when (not= stat :not-found) stat))
+                                 (js->clj :keywordize-keys true)
+                                 :mtime)]
              (when-not contents-matched?
                (backup-file repo-dir :backup-dir fpath disk-content))
-             (db/set-file-last-modified-at! repo rpath mtime)
+             (db/set-file-timestamps! repo rpath nil mtime)
              (db/set-file-content! repo rpath content)
              (when ok-handler
                (ok-handler repo fpath result))

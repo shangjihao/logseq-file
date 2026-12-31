@@ -160,6 +160,7 @@
   "Write any in-DB file, e.g. repo config, page, whiteboard, etc."
   [repo path content {:keys [reset? re-render-root? from-disk? skip-compare? new-graph? verbose
                              skip-db-transact? extracted-block-ids]
+                      :file/keys [created-at last-modified-at]
                       :fs/keys [event]
                       :or {reset? true
                            re-render-root? false
@@ -171,10 +172,12 @@
             (detect-deprecations path content))
         config-valid? (and config-file? (validate-file path content))]
     (when (or config-valid? (not config-file?)) ; non-config file or valid config
-      (let [opts {:new-graph? new-graph?
-                  :from-disk? from-disk?
-                  :skip-db-transact? skip-db-transact?
-                  :fs/event event}
+      (let [opts (cond-> {:new-graph? new-graph?
+                          :from-disk? from-disk?
+                          :skip-db-transact? skip-db-transact?
+                          :fs/event event}
+                   (some? created-at) (assoc :file/created-at created-at)
+                   (some? last-modified-at) (assoc :file/last-modified-at last-modified-at))
             result (if reset?
                      (do
                        (when-not skip-db-transact?

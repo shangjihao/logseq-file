@@ -7,6 +7,7 @@
             [frontend.db :as db]
             [frontend.fs :as fs]
             [frontend.fs.nfs :as nfs]
+            [frontend.fs.timestamp :as fs-ts]
             [frontend.handler.common :as common-handler]
             [frontend.handler.global-config :as global-config-handler]
             [frontend.handler.repo :as repo-handler]
@@ -52,29 +53,29 @@
      ;; TODO(andelf): use the same structure for both fields
      (mobile-util/native-platform?)
      (map (fn [{:keys [path content size mtime]}]
-            {:file/path             (gp-util/path-normalize path)
-             :file/last-modified-at mtime
-             :file/size             size
-             :file/content content})
+            (merge {:file/path    (gp-util/path-normalize path)
+                    :file/size    size
+                    :file/content content}
+                   (fs-ts/stat->timestamps {:mtime mtime})))
           result)
 
      (util/electron?)
      (map (fn [{:keys [path stat content]}]
-            (let [{:keys [mtime size]} stat]
-              {:file/path             (gp-util/path-normalize path)
-               :file/last-modified-at mtime
-               :file/size             size
-               :file/content content}))
+            (let [{:keys [size]} stat]
+              (merge {:file/path    (gp-util/path-normalize path)
+                      :file/size    size
+                      :file/content content}
+                     (fs-ts/stat->timestamps stat))))
           result)
 
      nfs?
      (map (fn [{:keys [path content size mtime type] :as file-obj}]
             (merge file-obj
-                   {:file/path             (gp-util/path-normalize path)
-                    :file/last-modified-at mtime
-                    :file/size             size
-                    :file/type             type
-                    :file/content content}))
+                   {:file/path    (gp-util/path-normalize path)
+                    :file/size    size
+                    :file/type    type
+                    :file/content content}
+                   (fs-ts/stat->timestamps {:mtime mtime})))
           result)
 
      :else ;; NFS backend

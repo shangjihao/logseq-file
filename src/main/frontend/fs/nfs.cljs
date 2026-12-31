@@ -45,7 +45,7 @@
                  (subs path 1)
                  path)]
       ;; Bad code
-      (db/set-file-last-modified-at! repo path last-modified))))
+      (db/set-file-timestamps! repo path nil last-modified))))
 
 (defn- verify-handle-permission
   [handle read-write?]

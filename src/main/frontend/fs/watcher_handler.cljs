@@ -7,6 +7,7 @@
             [frontend.db :as db]
             [frontend.db.model :as model]
             [frontend.fs :as fs]
+            [frontend.fs.timestamp :as fs-ts]
             [frontend.handler.editor :as editor-handler]
             [frontend.handler.editor.property :as editor-property]
             [frontend.handler.file :as file-handler]
@@ -44,18 +45,22 @@
           missing-blocks))))))
 
 (defn- handle-add-and-change!
-  [repo path content db-content mtime backup?]
-  (p/let [;; save the previous content in a versioned bak file to avoid data overwritten.
-          _ (when backup?
-              (-> (when-let [repo-dir (config/get-local-dir repo)]
-                    (file-handler/backup-file! repo-dir path db-content content))
-                  (p/catch #(js/console.error "❌ Bak Error: " path %))))
+  [repo path content db-content stat backup?]
+  (let [{:file/keys [created-at last-modified-at]} (fs-ts/stat->timestamps stat)
+        alter-opts (cond-> {:re-render-root? true
+                            :from-disk? true
+                            :fs/event :fs/local-file-change}
+                     created-at (assoc :file/created-at created-at)
+                     last-modified-at (assoc :file/last-modified-at last-modified-at))]
+    (p/let [;; save the previous content in a versioned bak file to avoid data overwritten.
+            _ (when backup?
+                (-> (when-let [repo-dir (config/get-local-dir repo)]
+                      (file-handler/backup-file! repo-dir path db-content content))
+                    (p/catch #(js/console.error "❌ Bak Error: " path %))))
 
-          _ (file-handler/alter-file repo path content {:re-render-root? true
-                                                        :from-disk? true
-                                                        :fs/event :fs/local-file-change})]
-    (set-missing-block-ids! content)
-    (db/set-file-last-modified-at! repo path mtime)))
+            _ (file-handler/alter-file repo path content alter-opts)]
+      (set-missing-block-ids! content)
+      (db/set-file-timestamps! repo path created-at last-modified-at))))
 
 (defn handle-changed!
   [type {:keys [dir path content stat global-dir] :as payload}]
@@ -68,7 +73,6 @@
                  (string/starts-with? dir "memory://") "local"
                  :else (config/get-local-repo dir))
           repo-dir (config/get-local-dir repo)
-          {:keys [mtime]} stat
           ext (keyword (path/file-ext path))]
       (when (contains? #{:org :md :markdown :css :js :edn :excalidraw :tldr} ext)
         (let [db-content (db/get-file repo path)
@@ -93,7 +97,7 @@
               (and (= "add" type)
                    (not= (string/trim content) (string/trim db-content)))
               (let [backup? (not (string/blank? db-content))]
-                (handle-add-and-change! repo path content db-content mtime backup?))
+                (handle-add-and-change! repo path content db-content stat backup?))
 
               (and (= "change" type)
                    (= dir repo-dir)
@@ -106,7 +110,7 @@
                              (string/trim (or (state/get-default-journal-template) "")))
                           (= (string/trim content) "-")
                           (= (string/trim content) "*")))
-                (handle-add-and-change! repo path content db-content mtime (not global-dir))) ;; no backup for global dir
+                (handle-add-and-change! repo path content db-content stat (not global-dir))) ;; no backup for global dir
 
               (and (= "unlink" type)
                    exists-in-db?)
@@ -175,8 +179,8 @@
                     (editor-handler/escape-editing false))
                 file-content (when file-exists?
                                (fs/read-file repo-dir file-rpath))
-                file-mtime (when file-exists?
-                             (:mtime (fs/stat repo-dir file-rpath)))
+                file-stat (when file-exists?
+                            (fs/stat repo-dir file-rpath))
                 db-empty? (db/page-empty? repo page-name)
                 db-content (if-not db-empty?
                              (db/get-file repo file-rpath)
@@ -185,12 +189,12 @@
            (cond
              (and file-exists?
                   db-empty?)
-             (handle-add-and-change! repo file-rpath file-content db-content file-mtime false)
+             (handle-add-and-change! repo file-rpath file-content db-content file-stat false)
 
              (and file-exists?
                   (not db-empty?)
                   (not= file-content db-content))
-             (handle-add-and-change! repo file-rpath file-content db-content file-mtime true))
+             (handle-add-and-change! repo file-rpath file-content db-content file-stat true))
 
            (ui-handler/re-render-root!)
 

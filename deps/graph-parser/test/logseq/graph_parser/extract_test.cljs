@@ -1,5 +1,8 @@
 (ns logseq.graph-parser.extract-test
-  (:require [cljs.test :refer [deftest is are]]
+  (:require [cljs.test :refer [deftest is are testing]]
+            [datascript.core :as d]
+            [logseq.db.schema :as schema]
+            [logseq.graph-parser :as graph-parser]
             [logseq.graph-parser.extract :as extract]
             [clojure.pprint :as pprint]))
 
@@ -106,3 +109,81 @@
     (is (= (:block/type page) "whiteboard"))
     (is (= (:block/original-name page) "Foo"))
     (is (every? #(= (:block/parent %) {:block/name "foo"}) blocks))))
+
+(deftest extract-page-uses-file-timestamps
+  (let [created-at 1700000000000
+        updated-at 1700000500000
+        {:keys [pages]} (extract/extract "pages/foo.md" "- hello [[Bar]]"
+                                         {:block-pattern "-"
+                                          :file/created-at created-at
+                                          :file/last-modified-at updated-at})
+        by-name (into {} (map (juxt :block/name identity)) pages)
+        foo-page (get by-name "foo")
+        bar-page (get by-name "bar")]
+    (testing "file-backed page uses filesystem timestamps"
+      (is (= created-at (:block/created-at foo-page)))
+      (is (= updated-at (:block/updated-at foo-page))))
+    (testing "ref-only page keeps index-time timestamps"
+      (is (pos-int? (:block/created-at bar-page)))
+      (is (pos-int? (:block/updated-at bar-page)))
+      (is (not= created-at (:block/created-at bar-page))))))
+
+(deftest extract-page-overrides-existing-ref-page-timestamps
+  (let [conn (d/create-conn schema/schema)
+        _ (d/transact! conn [{:block/name "foo"
+                              :block/original-name "Foo"
+                              :block/created-at 1800000000000
+                              :block/updated-at 1800000000000}])
+        created-at 1700000000000
+        updated-at 1700000500000
+        {:keys [pages]} (extract/extract "pages/foo.md" "- body"
+                                         {:block-pattern "-"
+                                          :db @conn
+                                          :file/created-at created-at
+                                          :file/last-modified-at updated-at})
+        foo-page (first (filter #(= "foo" (:block/name %)) pages))]
+    (is (= created-at (:block/created-at foo-page)))
+    (is (= updated-at (:block/updated-at foo-page)))))
+
+(deftest extract-whiteboard-uses-file-timestamps
+  (let [created-at 1700000000000
+        updated-at 1700000500000
+        {:keys [pages]} (extract/extract-whiteboard-edn "/whiteboards/foo.edn"
+                                                        (pr-str foo-edn)
+                                                        {:file/created-at created-at
+                                                         :file/last-modified-at updated-at})
+        page (first pages)]
+    (is (= created-at (:block/created-at page)))
+    (is (= updated-at (:block/updated-at page)))))
+
+(deftest parse-file-sets-file-and-page-timestamps
+  (let [conn (d/create-conn schema/schema)
+        created-at 1700000000000
+        updated-at 1700000500000]
+    (graph-parser/parse-file conn "pages/foo.md" "- hello"
+                   {:file/created-at created-at
+                    :file/last-modified-at updated-at})
+    (let [page (d/entity @conn [:block/name "foo"])
+          file (d/entity @conn [:file/path "pages/foo.md"])]
+      (is (= created-at (:block/created-at page)))
+      (is (= updated-at (:block/updated-at page)))
+      (is (= created-at (:file/created-at file)))
+      (is (= updated-at (:file/last-modified-at file))))
+    (testing "omitting file timestamps falls back to current time for new file"
+      (graph-parser/parse-file conn "pages/bar.md" "- world" {})
+      (let [file (d/entity @conn [:file/path "pages/bar.md"])
+            page (d/entity @conn [:block/name "bar"])]
+        (is (pos-int? (:file/created-at file)))
+        (is (pos-int? (:block/created-at page)))
+        (is (pos-int? (:block/updated-at page)))))))
+
+(deftest parse-file-self-referencing-page-keeps-file-timestamps
+  (let [conn (d/create-conn schema/schema)
+        created-at 1700000000000
+        updated-at 1700000500000]
+    (graph-parser/parse-file conn "pages/foo.md" "- see [[Foo]]"
+                             {:file/created-at created-at
+                              :file/last-modified-at updated-at})
+    (let [page (d/entity @conn [:block/name "foo"])]
+      (is (= created-at (:block/created-at page)))
+      (is (= updated-at (:block/updated-at page))))))
