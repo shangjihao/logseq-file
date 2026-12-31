@@ -666,8 +666,6 @@
   (open-new-window!)
   nil)
 
-(declare broadcast-persist-graph!)
-
 (defn- safe-graph-dir
   [repo]
   (when (and (string? repo) (not (string/blank? repo)))
@@ -693,27 +691,15 @@
   (let [graph-dir (safe-graph-dir repo)
         key       (js-utils/stickyNoteKey graph-dir page-name)
         existing  (state/get-sticky-note-window key)]
-    (cond
-      (and existing (not (.isDestroyed ^js existing)))
+    (if (and existing (not (.isDestroyed ^js existing)))
       (do
         (win/switch-to-window! existing)
         existing)
-
-      (state/sticky-note-opening? key)
-      nil
-
-      :else
-      (do
-        (state/mark-sticky-note-opening! key)
-        (-> (p/let [graph-name (safe-graph-name graph-dir)
-                    _          (when graph-name
-                                 (broadcast-persist-graph! graph-name))
-                    ^js swin   (win/create-sticky-note-window! repo page-name)]
-              (state/register-sticky-note! swin key graph-dir repo page-name)
-              (win/on-close-actions! swin close-watcher-when-orphaned!)
-              (win/setup-window-listeners! swin)
-              swin)
-            (p/finally #(state/unmark-sticky-note-opening! key)))))))
+      (let [^js swin (win/create-sticky-note-window! repo page-name)]
+        (state/register-sticky-note! swin key graph-dir repo page-name)
+        (win/on-close-actions! swin close-watcher-when-orphaned!)
+        (win/setup-window-listeners! swin)
+        swin))))
 
 (defmethod handle :openStickyNoteWindow [_window [_ repo page-name]]
   (logger/info ::open-sticky-note-window {:repo repo :page-name page-name})

@@ -101,10 +101,15 @@
       (next-fn))))
 
 (defn open-sticky-note!
-  "Request Electron main process to open (or focus) a sticky note window for `page-name`."
-  [repo page-name]
-  (when (and (util/electron?) (string? page-name) (not (string/blank? page-name)))
-    (ipc/ipc "openStickyNoteWindow" repo page-name)))
+  "Flush active edits (if `flush-edit-fn` provided) and request Electron main process
+   to open (or focus) a sticky note window for `page-name`."
+  ([repo page-name]
+   (open-sticky-note! repo page-name nil))
+  ([repo page-name flush-edit-fn]
+   (when (and (util/electron?) (string? page-name) (not (string/blank? page-name)))
+     (run-after-flush!
+      flush-edit-fn
+      #(ipc/ipc "openStickyNoteWindow" repo page-name)))))
 
 (defn open-in-app!
   "Flush active edits (if `flush-edit-fn` provided), focus the main app window on `repo`,

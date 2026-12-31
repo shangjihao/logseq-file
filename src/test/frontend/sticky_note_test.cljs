@@ -1,6 +1,8 @@
 (ns frontend.sticky-note-test
   (:require [cljs.test :refer [deftest is testing]]
             [electron.ipc :as ipc]
+            [frontend.config :as config]
+            [frontend.handler.plugin :as plugin-handler]
             [frontend.handler.ui :as ui-handler]
             [frontend.state :as state]
             [frontend.sticky-note :as sticky-note]
@@ -94,3 +96,15 @@
                   ipc/ipc (fn [& args] (swap! events conj [:ipc args]))]
       (sticky-note/close-sticky-note! #(swap! events conj [:flush]))
       (is (= [[:flush] [:ipc ["window-close"]]] @events)))))
+
+(deftest plugin-setup-skips-init-in-sticky-note-mode-test
+  (let [orig @state/state
+        events (atom [])]
+    (try
+      (swap! state/state assoc :ui/sticky-note? true)
+      (with-redefs [config/lsp-enabled? true
+                    plugin-handler/init-plugins! (fn [_] (swap! events conj :init-plugins))]
+        (plugin-handler/setup! #(swap! events conj :callback))
+        (is (= [:callback] @events)))
+      (finally
+        (reset! state/state orig)))))

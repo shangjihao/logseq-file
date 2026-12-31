@@ -3,10 +3,12 @@
             [frontend.components.export :as export]
             [frontend.context.i18n :refer [t]]
             [frontend.db :as db]
+            [frontend.handler.editor :as editor-handler]
             [frontend.handler.notification :as notification]
             [frontend.handler.page :as page-handler]
             [frontend.handler.route :as route-handler]
             [frontend.handler.common.developer :as dev-common-handler]
+            [frontend.modules.outliner.file :as outliner-file]
             [frontend.state :as state]
             [frontend.sticky-note :as sticky-note]
             [frontend.ui :as ui]
@@ -95,8 +97,14 @@
           (when (and (util/electron?)
                      (not (state/sticky-note?))
                      (not whiteboard?))
-            {:title   (t :page/open-as-sticky-note)
-             :options {:on-click #(sticky-note/open-sticky-note! repo page-original-name)}})
+            (let [target-page (or page-original-name page-name)]
+              {:title   (t :page/open-as-sticky-note)
+               :options {:on-click #(sticky-note/open-sticky-note!
+                                     repo
+                                     target-page
+                                     (fn []
+                                       (editor-handler/save-current-block! {})
+                                       (outliner-file/flush-page! repo target-page)))}}))
 
           (when (or (util/electron?) file-sync-graph-uuid)
             {:title   (t :page/version-history)

@@ -10,6 +10,7 @@
             [frontend.context.i18n :refer [t]]
             [frontend.date :as date]
             [frontend.handler :as handler]
+            [frontend.handler.editor :as editor-handler]
             [frontend.handler.file-sync :as file-sync-handler]
             [frontend.components.file-sync :as fs-sync]
             [frontend.handler.plugin :as plugin-handler]
@@ -17,6 +18,7 @@
             [frontend.handler.user :as user-handler]
             [frontend.handler.web.nfs :as nfs]
             [frontend.mobile.util :as mobile-util]
+            [frontend.modules.outliner.file :as outliner-file]
             [frontend.state :as state]
             [frontend.sticky-note :as sticky-note]
             [frontend.ui :as ui]
@@ -92,7 +94,14 @@
                                     (empty? page-menu)
                                     (= :home route-name))
                            [{:title (t :page/open-as-sticky-note)
-                             :options {:on-click #(sticky-note/open-sticky-note! current-repo (date/today))}}])
+                             :options {:on-click (fn []
+                                                   (let [today-page (date/today)]
+                                                     (sticky-note/open-sticky-note!
+                                                      current-repo
+                                                      today-page
+                                                      (fn []
+                                                        (editor-handler/save-current-block! {})
+                                                        (outliner-file/flush-page! current-repo today-page)))))}}])
         top-menu (or (seq page-menu) home-sticky-item)
         page-menu-and-hr (when (seq top-menu)
                            (concat top-menu [{:hr true}]))

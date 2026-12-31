@@ -135,18 +135,6 @@
   []
   (count (:window/sticky-note-meta @state)))
 
-(defn sticky-note-opening?
-  [key]
-  (contains? (:window/sticky-note-opening @state) key))
-
-(defn mark-sticky-note-opening!
-  [key]
-  (swap! state update :window/sticky-note-opening (fnil conj #{}) key))
-
-(defn unmark-sticky-note-opening!
-  [key]
-  (swap! state update :window/sticky-note-opening disj key))
-
 (defn update-sticky-note-page!
   [window new-key new-page-name]
   (swap! state (fn [s]
