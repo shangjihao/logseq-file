@@ -3,6 +3,7 @@
             [frontend.db.model :as model]
             [frontend.db :as db]
             [frontend.db.conn :as conn]
+            [frontend.db.react :as react]
             [logseq.db.schema :as db-schema]
             [frontend.test.helper :as test-helper :refer [load-test-files]]
             [datascript.core :as d]
@@ -264,4 +265,34 @@ foo:: bar"}])
                      page-id page-id [new-block-id block-11-id] nil)]
         (is (= (inc total-blocks) (count updated))
             "insert-blocks near top must keep all previously loaded blocks plus the inserted block")))))
+
+(deftest dbsync-refresh-preserves-loaded-paginated-blocks
+  (let [total-blocks 120
+        content (->> (range 1 (inc total-blocks))
+                     (map #(str "- block " %))
+                     (string/join "\n"))]
+    (load-test-files [{:file/path "pages/long-sync-page.md"
+                       :file/content content}])
+    (let [conn (conn/get-db test-helper/test-db false)
+          page (db/entity test-helper/test-db [:block/name "long-sync-page"])
+          page-id (:db/id page)
+          ;; Initial reactive query loads initial-blocks-length (50)
+          _ (model/get-paginated-blocks test-helper/test-db page-id)
+          query-k [test-helper/test-db :frontend.db.react/page-blocks page-id]
+          all-blocks (->> (model/get-paginated-blocks-no-cache @conn page-id {:limit 200})
+                          (mapv #(db/pull test-helper/test-db '[* :block/_refs] (:db/id %))))]
+      ;; Simulate user scrolling down so all 120 blocks are loaded into the reactive query cache
+      (react/swap-new-result! query-k (constantly all-blocks))
+      (is (= total-blocks (count @(react/get-query-cached-result query-k))))
+      ;; Simulate receiving a dbsync transaction from another window editing block 10
+      (let [block-10-id (:db/id (nth all-blocks 9))
+            tx-report (d/transact! conn [{:db/id block-10-id :block/content "block 10 synced"}]
+                                   {:dbsync? true})]
+        (react/refresh! test-helper/test-db tx-report)
+        (let [after-sync @(react/get-query-cached-result query-k)]
+          (is (= total-blocks (count after-sync))
+              "dbsync refresh must not truncate previously loaded paginated blocks")
+          (is (= "block 10 synced" (:block/content (nth after-sync 9)))
+              "dbsync refresh must reflect the synced block content"))))))
+
 
