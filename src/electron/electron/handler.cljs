@@ -738,6 +738,11 @@
 (defmethod handle :stickyNoteToggleCollapsed [^js win [_ collapse?]]
   (win/set-sticky-note-collapsed! win collapse?))
 
+(defmethod handle :stickyNoteSetPosition [^js win [_ x y]]
+  (when (and win (not (.isDestroyed win)) (number? x) (number? y))
+    (.setPosition win (js/Math.round x) (js/Math.round y)))
+  nil)
+
 (defmethod handle :stickyNoteOpenInApp [^js win [_ repo page-name]]
   (let [graph-dir    (or (safe-graph-dir repo)
                          (state/get-window-graph-path win))

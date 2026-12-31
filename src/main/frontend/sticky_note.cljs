@@ -145,6 +145,12 @@
                     (when on-result
                       (on-result (if (boolean? result) result next-state)))))))))
 
+(defn set-position!
+  "Move the current sticky note window to screen coordinates `[x y]`."
+  [x y]
+  (when (and (util/electron?) (number? x) (number? y))
+    (ipc/ipc "stickyNoteSetPosition" (js/Math.round x) (js/Math.round y))))
+
 (defn close-sticky-note!
   "Flush active edits (if `flush-edit-fn` provided) and close the sticky note window."
   ([] (close-sticky-note! nil))

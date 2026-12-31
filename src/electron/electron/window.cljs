@@ -157,6 +157,7 @@
                      :minHeight       280
                      :frame           false
                      :maximizable     false
+                     :fullscreenable  false
                      :autoHideMenuBar true
                      :show            false
                      :webPreferences
@@ -219,7 +220,10 @@
                          :savedHeight saved-height
                          :collapse    (boolean collapse?)})]
       (.setMinimumSize win (.-minWidth next) (.-minHeight next))
-      (.setSize win (.-width next) (.-height next))
+      (.setBounds win #js {:x      (.-x bounds)
+                           :y      (.-y bounds)
+                           :width  (.-width next)
+                           :height (.-height next)})
       (state/set-sticky-note-collapsed-state! win (.-collapsed next) (.-savedHeight next))
       (boolean (.-collapsed next)))))
 

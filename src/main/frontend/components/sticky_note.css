@@ -4,7 +4,13 @@
   padding: 0 8px 0 14px;
   border-bottom: 1px solid var(--ls-border-color);
   background-color: var(--ls-primary-background-color);
-  -webkit-app-region: drag;
+  -webkit-app-region: no-drag;
+  cursor: grab;
+  user-select: none;
+}
+
+.cp__sticky-note-header:active {
+  cursor: grabbing;
 }
 
 .cp__sticky-note-title {
@@ -18,7 +24,7 @@
 
 .cp__sticky-note-actions {
   gap: 2px;
-  -webkit-app-region: no-drag;
+  cursor: default;
 }
 
 .cp__sticky-note-btn {
