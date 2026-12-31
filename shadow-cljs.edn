@@ -1,6 +1,7 @@
 ;; shadow-cljs configuration
 {:deps true
- :nrepl {:port 8701}
+ :nrepl {:port 8701
+         :middleware [cider.piggieback/wrap-cljs-repl]}
 
  ;; "." for /static
  :dev-http {3001 ["static" "."]}
