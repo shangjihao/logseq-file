@@ -35,11 +35,12 @@
   metosin/malli                         {:git/url "https://github.com/metosin/malli"
                                          :sha     "52ea58a36ff5172b38dfc526ca638afa7226a4a0"}}
 
- :aliases {:cljs {:extra-paths ["src/dev-cljs/" "src/test/" "src/electron/"]
+ :aliases {:cljs {:extra-paths ["src/dev-cljs/" "src/electron/"]
                   :extra-deps  {org.clojure/clojurescript        {:mvn/version "1.12.134"}
                                 org.clojure/tools.namespace      {:mvn/version "1.5.0"}
                                 cider/cider-nrepl                {:mvn/version "0.59.0"}
                                 org.clojars.knubie/cljs-run-test {:mvn/version "1.0.1"}}
+                  :jvm-opts    ["-Xmx4g"]
                   :main-opts   ["-m" "shadow.cljs.devtools.cli"]}
 
            :test {:extra-paths ["src/test/"]

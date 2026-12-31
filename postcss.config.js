@@ -16,12 +16,13 @@ const or = (...args) => {
 
 module.exports = {
   plugins: {
-    'autoprefixer': {},
     'postcss-import-ext-glob': {},
     'postcss-import': {},
     'postcss-functions': { functions: { or } },
     'tailwindcss/nesting': 'postcss-nested',
     tailwindcss: {},
-    ...(process.env.NODE_ENV === 'production' ? { cssnano: {} } : {})
+    ...(process.env.NODE_ENV === 'production'
+      ? { autoprefixer: {}, cssnano: {} }
+      : {})
   }
 }

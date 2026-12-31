@@ -1,19 +1,37 @@
 const fs = require('fs')
-const utils = require('util')
 const cp = require('child_process')
-const exec = utils.promisify(cp.exec)
 const path = require('path')
+const { Transform } = require('stream')
 const gulp = require('gulp')
-const cleanCSS = require('gulp-clean-css')
 const del = require('del')
 const ip = require('ip')
 
 const outputPath = path.join(__dirname, 'static')
 const resourcesPath = path.join(__dirname, 'resources')
 const publicStaticPath = path.join(__dirname, 'public/static')
-const sourcePath = path.join(__dirname, 'src/main/frontend')
 const resourceFilePath = path.join(resourcesPath, '**')
 const outputFilePath = path.join(outputPath, '**')
+
+function skipUnchanged (destDir) {
+  return new Transform({
+    objectMode: true,
+    transform (file, _enc, cb) {
+      const destFile = path.join(destDir, file.relative)
+      try {
+        const destStat = fs.statSync(destFile)
+        if (file.isDirectory()) {
+          return cb()
+        }
+        if (file.stat && destStat.mtimeMs >= file.stat.mtimeMs && destStat.size === file.stat.size) {
+          return cb()
+        }
+      } catch (_) {
+        // Destination path does not exist yet
+      }
+      cb(null, file)
+    }
+  })
+}
 
 const css = {
   watchCSS () {
@@ -23,17 +41,11 @@ const css = {
     })
   },
 
-  buildCSS (...params) {
-    return gulp.series(
-      () => exec(`pnpm css:build`, {}),
-      css._optimizeCSSForRelease
-    )(...params)
-  },
-
-  _optimizeCSSForRelease () {
-    return gulp.src(path.join(outputPath, 'css', 'style.css'))
-      .pipe(cleanCSS())
-      .pipe(gulp.dest(path.join(outputPath, 'css')))
+  buildCSS () {
+    return cp.spawn(`pnpm css:build`, {
+      shell: true,
+      stdio: 'inherit'
+    })
   }
 }
 
@@ -43,12 +55,21 @@ const common = {
   },
 
   syncResourceFile () {
-    return gulp.src(resourceFilePath).pipe(gulp.dest(outputPath))
+    return gulp.src(resourceFilePath)
+      .pipe(skipUnchanged(outputPath))
+      .pipe(gulp.dest(outputPath))
   },
 
   // NOTE: All assets from node_modules are copied to the output directory
   syncAssetFiles (...params) {
-    return gulp.series(
+    const jsDest = path.join(outputPath, 'js')
+    const pdfjsDest = path.join(outputPath, 'js', 'pdfjs')
+    const pdfjsCmapsDest = path.join(outputPath, 'js', 'pdfjs', 'cmaps')
+    const cssDest = path.join(outputPath, 'css')
+    const interDest = path.join(outputPath, 'css', 'Inter (web)')
+    const fontsDest = path.join(outputPath, 'css', 'fonts')
+
+    return gulp.parallel(
       () => gulp.src([
         'node_modules/katex/dist/katex.min.js',
         'node_modules/katex/dist/contrib/mhchem.min.js',
@@ -61,26 +82,26 @@ const common = {
         'node_modules/@highlightjs/cdn-assets/highlight.min.js',
         'node_modules/@isomorphic-git/lightning-fs/dist/lightning-fs.min.js',
         'packages/amplify/dist/amplify.js'
-      ]).pipe(gulp.dest(path.join(outputPath, 'js'))),
+      ]).pipe(skipUnchanged(jsDest)).pipe(gulp.dest(jsDest)),
       () => gulp.src([
         'node_modules/pdfjs-dist/legacy/build/pdf.mjs',
         'node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs',
         'node_modules/pdfjs-dist/legacy/web/pdf_viewer.mjs',
-      ]).pipe(gulp.dest(path.join(outputPath, 'js', 'pdfjs'))),
+      ]).pipe(skipUnchanged(pdfjsDest)).pipe(gulp.dest(pdfjsDest)),
       () => gulp.src([
         'node_modules/pdfjs-dist/cmaps/*.*',
-      ]).pipe(gulp.dest(path.join(outputPath, 'js', 'pdfjs', 'cmaps'))),
+      ]).pipe(skipUnchanged(pdfjsCmapsDest)).pipe(gulp.dest(pdfjsCmapsDest)),
       () => gulp.src([
         'node_modules/@tabler/icons/iconfont/tabler-icons.min.css',
         'node_modules/inter-ui/inter.css',
         'node_modules/reveal.js/dist/theme/fonts/source-sans-pro/**',
-      ]).pipe(gulp.dest(path.join(outputPath, 'css'))),
+      ]).pipe(skipUnchanged(cssDest)).pipe(gulp.dest(cssDest)),
       () => gulp.src('node_modules/inter-ui/Inter (web)/*.*')
-        .pipe(gulp.dest(path.join(outputPath, 'css', 'Inter (web)'))),
+        .pipe(skipUnchanged(interDest)).pipe(gulp.dest(interDest)),
       () => gulp.src([
         'node_modules/@tabler/icons/iconfont/fonts/**',
         'node_modules/katex/dist/fonts/*.woff2'
-      ]).pipe(gulp.dest(path.join(outputPath, 'css', 'fonts'))),
+      ]).pipe(skipUnchanged(fontsDest)).pipe(gulp.dest(fontsDest)),
     )(...params)
   },
 
@@ -92,14 +113,14 @@ const common = {
     return gulp.src([
       outputFilePath,
       '!' + path.join(outputPath, 'node_modules/**')
-    ]).pipe(gulp.dest(publicStaticPath))
+    ]).pipe(skipUnchanged(publicStaticPath)).pipe(gulp.dest(publicStaticPath))
   },
 
   syncJS_CSSinRt () {
     return gulp.src([
       path.join(outputPath, 'js/**'),
       path.join(outputPath, 'css/**')
-    ], { base: outputPath }).pipe(gulp.dest(publicStaticPath))
+    ], { base: outputPath }).pipe(skipUnchanged(publicStaticPath)).pipe(gulp.dest(publicStaticPath))
   },
 
   keepSyncStaticInRt () {
@@ -151,15 +172,8 @@ const common = {
 }
 
 exports.electron = async () => {
-  if (!fs.existsSync(path.join(outputPath, 'node_modules'))) {
-    cp.execSync('pnpm install --ignore-workspace', {
-      cwd: outputPath,
-      stdio: 'inherit'
-    })
-  }
-
-  cp.execSync('pnpm electron:dev', {
-    cwd: outputPath,
+  cp.execSync('node scripts/dev-electron.mjs', {
+    cwd: __dirname,
     stdio: 'inherit'
   })
 }
@@ -182,7 +196,7 @@ exports.electronMaker = async () => {
   fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2))
 
   if (!fs.existsSync(path.join(outputPath, 'node_modules'))) {
-    cp.execSync('pnpm install --ignore-workspace', {
+    cp.execSync('pnpm install', {
       cwd: outputPath,
       stdio: 'inherit'
     })
@@ -194,8 +208,18 @@ exports.electronMaker = async () => {
   })
 }
 
-exports.cap = common.runCapWithLocalDevServerEntry
+exports.cap = gulp.series(common.syncAllStatic, common.runCapWithLocalDevServerEntry)
 exports.clean = common.clean
-exports.watch = gulp.series(common.syncResourceFile, common.syncAssetFiles, common.syncAllStatic,
-  gulp.parallel(common.keepSyncResourceFile, css.watchCSS))
-exports.build = gulp.series(common.clean, common.syncResourceFile, common.syncAssetFiles, css.buildCSS)
+exports.watch = gulp.series(
+  gulp.parallel(common.syncResourceFile, common.syncAssetFiles),
+  gulp.parallel(common.keepSyncResourceFile, css.watchCSS)
+)
+exports.watchMobile = gulp.series(
+  gulp.parallel(common.syncResourceFile, common.syncAssetFiles),
+  common.syncAllStatic,
+  gulp.parallel(common.keepSyncResourceFile, css.watchCSS)
+)
+exports.build = gulp.series(
+  common.clean,
+  gulp.parallel(common.syncResourceFile, common.syncAssetFiles, css.buildCSS)
+)

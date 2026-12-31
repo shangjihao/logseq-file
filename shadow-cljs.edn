@@ -1,6 +1,7 @@
 ;; shadow-cljs configuration
 {:deps true
- :nrepl {:port 8701}
+ :nrepl {:port 8701
+         :middleware [cider.piggieback/wrap-cljs-repl]}
 
  ;; "." for /static
  :dev-http {3001 ["static" "."]}
@@ -23,9 +24,9 @@
 
         :output-dir "./static/js"
         :asset-path "/static/js"
-        :release {:asset-path "https://asset.logseq.com/static/js"}
-        :compiler-options {:infer-externs :auto
-                           :output-feature-set :es-next-in
+        :release {:asset-path "https://asset.logseq.com/static/js"
+                  :compiler-options {:infer-externs :auto}}
+        :compiler-options {:output-feature-set :es-next-in
                            :source-map true
                            :externs ["datascript/externs.js"
                                      "externs.js"]
@@ -56,11 +57,8 @@
              :main electron.core/main
              :devtools {:before-load electron.core/stop
                         :after-load electron.core/start}
-             :compiler-options {:infer-externs :auto
-                                :source-map true
-                                :source-map-include-sources-content true
-                                :source-map-detail-level :all
-
+             :release {:compiler-options {:infer-externs :auto}}
+             :compiler-options {:source-map true
                                 :externs ["datascript/externs.js"
                                           "externs.js"]
                                 :warnings {:fn-deprecated false

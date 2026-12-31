@@ -9,7 +9,8 @@
   "description": "A privacy-first, open-source platform for knowledge management and collaboration.",
   "repository": "https://github.com/logseq/og",
   "scripts": {
-    "electron:dev": "electron-forge start",
+    "electron:dev": "electron .",
+    "electron:dev:forge": "electron-forge start",
     "electron:debug": "electron-forge start --inspect-electron",
     "electron:make": "electron-forge make",
     "electron:make-linux-arm64": "electron-forge make --platform=linux --arch=arm64",

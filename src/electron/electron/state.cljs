@@ -98,11 +98,10 @@
   "Get the path of the graph of the currently focused window (might be `nil`)"
   []
   (let [windows (:window/graph @state)
-        active-windows-pairs (filter #(.isFocused (first %)) windows)
+        active-windows-pairs (filter (fn [[^js win _]] (.isFocused win)) windows)
         active-window-pair (first active-windows-pairs)
         path (second active-window-pair)]
-    path)
-  )
+    path))
 
 (defn register-sticky-note!
   [window key graph-dir repo page-name]
