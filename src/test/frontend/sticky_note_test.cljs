@@ -108,3 +108,14 @@
         (is (= [:callback] @events)))
       (finally
         (reset! state/state orig)))))
+
+(deftest plugin-hooks-skip-lsplugin-core-in-sticky-note-mode-test
+  (let [orig @state/state]
+    (try
+      (swap! state/state assoc :ui/sticky-note? true)
+      (with-redefs [config/lsp-enabled? true]
+        ;; js/LSPluginCore is undefined in Node; both must safely no-op without ReferenceError
+        (is (false? (plugin-handler/host-mounted!)))
+        (is (nil? (plugin-handler/hook-plugin :app :theme-mode-changed {:mode "light"} nil))))
+      (finally
+        (reset! state/state orig)))))

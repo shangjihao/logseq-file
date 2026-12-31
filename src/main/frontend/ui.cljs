@@ -425,6 +425,22 @@
         (.appendChild js/document.head node))
       style)))
 
+(defn- apply-custom-theme-link!
+  [url]
+  (when (exists? js/document)
+    (let [id "ls-sticky-note-custom-theme"
+          existing (.getElementById js/document id)]
+      (if (and (string? url) (not (string/blank? url)))
+        (let [^js link (or existing
+                           (doto (.createElement js/document "link")
+                             (aset "id" id)
+                             (aset "rel" "stylesheet")))]
+          (set! (.-href link) url)
+          (when-not existing
+            (.appendChild js/document.head link)))
+        (when existing
+          (.remove existing))))))
+
 (defn apply-custom-theme-effect! [theme]
   (when config/lsp-enabled?
     (when-let [custom-theme (state/sub [:ui/custom-theme (keyword theme)])]
@@ -435,9 +451,17 @@
         ;; If the name is nil, the user has not set a custom theme (initially {:mode light/dark}).
         ;; The url is not used because the default theme does not have an url.
         (if (some? (:name custom-theme))
-          (js/LSPluginCore.selectTheme (bean/->js custom-theme)
-                                       (bean/->js {:emit false}))
-          (state/set-state! :plugin/selected-theme (:url custom-theme)))))))
+          (if (and (not (state/sticky-note?))
+                   (exists? js/LSPluginCore))
+            (js/LSPluginCore.selectTheme (bean/->js custom-theme)
+                                         (bean/->js {:emit false}))
+            (do
+              (apply-custom-theme-link! (:url custom-theme))
+              (state/set-state! :plugin/selected-theme (:url custom-theme))))
+          (do
+            (when (state/sticky-note?)
+              (apply-custom-theme-link! nil))
+            (state/set-state! :plugin/selected-theme (:url custom-theme))))))))
 
 (defn setup-system-theme-effect!
   []
