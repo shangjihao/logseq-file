@@ -253,7 +253,8 @@
                                                  (str "[" new-label "]")))]
             (string/replace content old-full-ref new-full-ref))
           content)
-        (string/replace old-ref new-ref))))
+        (string/replace (re-pattern (str "(?i)" (util/escape-regex-chars old-ref)))
+                        (constantly new-ref)))))
 
 (defn- replace-tag-ref!
   [content old-name new-name]
@@ -290,26 +291,31 @@
 (defn- walk-replace-old-page!
   "Unsanitized names"
   [form old-name new-name format]
-  (walk/postwalk (fn [f]
-                   (cond
-                     (and (vector? f)
-                          (contains? #{"Search" "Label"} (first f))
-                          (string/starts-with? (second f) (str old-name "/")))
-                     [(first f) (string/replace-first (second f)
-                                                      (str old-name "/")
-                                                      (str new-name "/"))]
+  (if (and (some? form) (string? old-name) (string? new-name))
+    (let [old-name-lc (string/lower-case old-name)
+          old-prop-key (string/replace old-name-lc #"\s+" "-")
+          new-prop-key (keyword (string/replace (string/lower-case new-name) #"\s+" "-"))]
+      (walk/postwalk (fn [f]
+                       (cond
+                         (and (vector? f)
+                              (contains? #{"Search" "Label"} (first f))
+                              (string/starts-with? (second f) (str old-name "/")))
+                         [(first f) (string/replace-first (second f)
+                                                          (str old-name "/")
+                                                          (str new-name "/"))]
 
-                     (string? f)
-                     (if (= f old-name)
-                       new-name
-                       (replace-old-page! f old-name new-name format))
+                         (string? f)
+                         (if (= (string/lower-case f) old-name-lc)
+                           new-name
+                           (replace-old-page! f old-name new-name format))
 
-                     (and (keyword f) (= (name f) old-name))
-                     (keyword (string/replace (string/lower-case new-name) #"\s+" "-"))
+                         (and (keyword? f) (= (name f) old-prop-key))
+                         new-prop-key
 
-                     :else
-                     f))
-                 form))
+                         :else
+                         f))
+                     form))
+    form))
 
 (def ^:private regex-special-chars (set "\\[]{}().+*?|^$/"))
 
@@ -686,25 +692,45 @@
         page-ids (->> (map (fn [b]
                              {:db/id (:db/id (:block/page b))}) blocks)
                       (set))
-        tx       (->> (map (fn [{:block/keys [uuid content properties format] :as block}]
-                             (let [content    (let [content' (replace-old-page! content old-original-name new-name format)]
-                                                (when-not (= content' content)
-                                                  content'))
-                                   properties (let [properties' (walk-replace-old-page! properties old-original-name new-name format)]
-                                                (when-not (= properties' properties)
-                                                  properties'))]
-                               (when (or content properties)
-                                 (util/remove-nils-non-nested
-                                  {:block/uuid       uuid
-                                   :block/content    content
-                                   :block/properties properties
-                                   :block/properties-order (when (seq properties)
-                                                             (map first properties))
-                                   :block/refs (->> (rename-update-block-refs! (:block/refs block) (:db/id page) (:db/id to-page))
-                                                    (map :db/id)
-                                                    (set))})))) blocks)
-                      (remove nil?))]
-    (db/transact! repo tx)
+        tx       (mapcat (fn [{:block/keys [uuid content properties properties-order
+                                            properties-text-values format pre-block?] :as block}]
+                           (let [content'    (let [c (replace-old-page! content old-original-name new-name format)]
+                                               (when-not (= c content) c))
+                                 properties' (let [p (walk-replace-old-page! properties old-original-name new-name format)]
+                                               (when-not (= p properties) p))
+                                 props-text' (let [pt (walk-replace-old-page! properties-text-values old-original-name new-name format)]
+                                               (when-not (= pt properties-text-values) pt))
+                                 props-order' (when properties'
+                                                (if (seq properties-order)
+                                                  (let [po (walk-replace-old-page! properties-order old-original-name new-name format)]
+                                                    (when-not (= po properties-order)
+                                                      (vec po)))
+                                                  (mapv first properties')))
+                                 block-tx    (when (or content' properties' props-text')
+                                               (util/remove-nils-non-nested
+                                                {:block/uuid       uuid
+                                                 :block/content    content'
+                                                 :block/properties properties'
+                                                 :block/properties-text-values props-text'
+                                                 :block/properties-order props-order'
+                                                 :block/refs (->> (rename-update-block-refs! (:block/refs block) (:db/id page) (:db/id to-page))
+                                                                  (map :db/id)
+                                                                  (set))}))
+                                 ref-page    (when pre-block? (:block/page block))
+                                 page-tx     (when (and ref-page (:db/id ref-page) (or properties' props-text'))
+                                               (let [page-props (let [p (walk-replace-old-page! (:block/properties ref-page) old-original-name new-name format)]
+                                                                  (when-not (= p (:block/properties ref-page)) p))
+                                                     page-props-text (let [pt (walk-replace-old-page! (:block/properties-text-values ref-page) old-original-name new-name format)]
+                                                                       (when-not (= pt (:block/properties-text-values ref-page)) pt))]
+                                                 (when (or page-props page-props-text)
+                                                   (util/remove-nils-non-nested
+                                                    {:db/id (:db/id ref-page)
+                                                     :block/properties page-props
+                                                     :block/properties-text-values page-props-text}))))]
+                             (remove nil? [block-tx page-tx])))
+                         blocks)]
+    (when (seq tx)
+      (db/transact! repo tx))
     (doseq [page-id page-ids]
       (outliner-file/sync-to-file page-id))))
 

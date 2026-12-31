@@ -291,4 +291,73 @@
       (let [blocks (db/get-page-blocks-no-cache "other")]
         (is (some #(= "see [[Old Note]] here" (:block/content %)) blocks))))))
 
+(deftest test-rename-updates-property-refs-and-text-values
+  (testing "rename! updates :block/properties-text-values and page properties for referencing blocks"
+    (let [synced-pages (atom [])]
+      (load-test-files [{:file/path "pages/RTX Spark.md"
+                         :file/content "- content"}
+                        {:file/path "pages/Notes.md"
+                         :file/content (str "author:: Alice\n"
+                                            "see-also:: [[RTX Spark]]\n"
+                                            "- block one\n"
+                                            "  see-also:: [[RTX Spark]]\n"
+                                            "- block two\n"
+                                            "  see-also:: [[RTX Spark]], [[Other]]\n"
+                                            "- block three\n"
+                                            "  see-also:: [[rtx spark]]")}])
+      (let [notes-page-id (:db/id (db/entity [:block/name "notes"]))]
+        (with-redefs [outliner-file/sync-to-file (fn [page-ref]
+                                                   (swap! synced-pages conj (:db/id page-ref)))
+                      page-handler/rename-file! (fn [_ _ cb] (when cb (cb)))
+                      ui-handler/re-render-root! (fn [] nil)]
+          (page-handler/rename-page-aux "RTX Spark" "NVIDIA RTX Spark" false))
+        (is (contains? (set @synced-pages) notes-page-id))
+        (let [notes-page (db/entity [:block/name "notes"])
+              blocks (db/get-page-blocks-no-cache "notes")
+              pre-block (first (filter :block/pre-block? blocks))
+              block-one (first (filter #(string/starts-with? (:block/content %) "block one") blocks))
+              block-two (first (filter #(string/starts-with? (:block/content %) "block two") blocks))
+              block-three (first (filter #(string/starts-with? (:block/content %) "block three") blocks))]
+          (testing "pre-block (page properties) content, properties, text-values, and order"
+            (is (string/includes? (:block/content pre-block) "see-also:: [[NVIDIA RTX Spark]]"))
+            (is (= #{"NVIDIA RTX Spark"} (:see-also (:block/properties pre-block))))
+            (is (= "[[NVIDIA RTX Spark]]" (:see-also (:block/properties-text-values pre-block))))
+            (is (= [:author :see-also] (vec (:block/properties-order pre-block)))))
+          (testing "owning page entity properties and properties-text-values"
+            (is (= #{"NVIDIA RTX Spark"} (:see-also (:block/properties notes-page))))
+            (is (= "[[NVIDIA RTX Spark]]" (:see-also (:block/properties-text-values notes-page)))))
+          (testing "regular block property"
+            (is (string/includes? (:block/content block-one) "see-also:: [[NVIDIA RTX Spark]]"))
+            (is (= #{"NVIDIA RTX Spark"} (:see-also (:block/properties block-one))))
+            (is (= "[[NVIDIA RTX Spark]]" (:see-also (:block/properties-text-values block-one)))))
+          (testing "multi-value block property"
+            (is (= #{"NVIDIA RTX Spark" "Other"} (:see-also (:block/properties block-two))))
+            (is (= "[[NVIDIA RTX Spark]], [[Other]]" (:see-also (:block/properties-text-values block-two)))))
+          (testing "case-insensitive page ref in property"
+            (is (string/includes? (:block/content block-three) "see-also:: [[NVIDIA RTX Spark]]"))
+            (is (= #{"NVIDIA RTX Spark"} (:see-also (:block/properties block-three))))
+            (is (= "[[NVIDIA RTX Spark]]" (:see-also (:block/properties-text-values block-three))))))))))
+
+(deftest test-rename-property-page-updates-keys-and-order
+  (testing "renaming a property page updates property keys in properties, properties-text-values, properties-order, and page entity"
+    (load-test-files [{:file/path "pages/see-also.md"
+                       :file/content "- prop page"}
+                      {:file/path "pages/Notes.md"
+                       :file/content "author:: Alice\nsee-also:: [[RTX Spark]]\n- item\n  see-also:: [[RTX Spark]]"}])
+    (with-redefs [outliner-file/sync-to-file (fn [_] nil)
+                  page-handler/rename-file! (fn [_ _ cb] (when cb (cb)))
+                  ui-handler/re-render-root! (fn [] nil)]
+      (page-handler/rename-page-aux "see-also" "related-to" false))
+    (let [notes-page (db/entity [:block/name "notes"])
+          blocks (db/get-page-blocks-no-cache "notes")
+          pre-block (first (filter :block/pre-block? blocks))
+          item-block (first (filter #(string/starts-with? (:block/content %) "item") blocks))]
+      (is (string/includes? (:block/content pre-block) "related-to:: [[RTX Spark]]"))
+      (is (= #{"RTX Spark"} (:related-to (:block/properties pre-block))))
+      (is (= "[[RTX Spark]]" (:related-to (:block/properties-text-values pre-block))))
+      (is (= [:author :related-to] (vec (:block/properties-order pre-block))))
+      (is (= #{"RTX Spark"} (:related-to (:block/properties notes-page))))
+      (is (= "[[RTX Spark]]" (:related-to (:block/properties-text-values notes-page))))
+      (is (= "[[RTX Spark]]" (:related-to (:block/properties-text-values item-block)))))))
+
 #_(cljs.test/test-ns 'frontend.handler.page-test)

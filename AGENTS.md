@@ -44,7 +44,7 @@ Logseq OG (`logseq-og`) is a local-first, file-based knowledge management and ou
    - **Linters**: `bb dev:lint` (clj-kondo, `carve`, `large-vars`, `ns-docstrings`, `validate-translations`) and `typos` (`typos.toml`); add `pnpm style:lint` if `src/**/*.css` changed.
    - **Subprojects**: if `deps/{common,db,graph-parser,publishing}` changed (note `deps/db` also affects `deps/publishing`), run from that subproject directory: `pnpm install --frozen-lockfile --ignore-workspace`, `pnpm test` / `clojure -M:test`, `bb test:load-all-namespaces-with-nbb .`, and its `clj-kondo` / `bb lint:*` tasks.
    - Leave full E2E (`pnpm e2e-test`, serial `workers: 1`) to GitHub Actions CI.
-4. **Open a PR** once checks pass.
+4. **Push and open a PR**: Once checks pass, directly commit the changes, push the branch to GitHub, and open a PR without waiting for confirmation.
 
 **Maintenance & test helpers**:
 - **CLJS test helpers**: use `frontend.test.helper/deftest-async` and `with-reset` for async tests; use `test-helper` fixtures (`load-test-files`, `test-db`) for DataScript tests.
