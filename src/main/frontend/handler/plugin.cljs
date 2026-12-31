@@ -258,7 +258,9 @@
 
 (defn host-mounted!
   []
-  (and config/lsp-enabled? (js/LSPluginCore.hostMounted)))
+  (and config/lsp-enabled?
+       (not (state/sticky-note?))
+       (js/LSPluginCore.hostMounted)))
 
 (defn register-plugin-slash-command
   [pid [cmd actions]]
@@ -490,7 +492,7 @@
 
 (defn hook-plugin
   [tag type payload plugin-id]
-  (when config/lsp-enabled?
+  (when (and config/lsp-enabled? (not (state/sticky-note?)))
     (try
       (js-invoke js/LSPluginCore
                  (str "hook" (string/capitalize (name tag)))
@@ -799,7 +801,8 @@
 (defn setup!
   "setup plugin core handler"
   [callback]
-  (if (not config/lsp-enabled?)
+  (if (or (not config/lsp-enabled?)
+          (state/sticky-note?))
     (callback)
     (init-plugins! callback)))
 

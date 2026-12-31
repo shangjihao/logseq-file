@@ -589,4 +589,6 @@
   ;; FIXME: Call electron that the graph is loaded, an ugly implementation for redirect to page when graph is restored
   [graph]
   (when (util/electron?)
-    (ipc/ipc "graphReady" graph)))
+    (ipc/ipc "graphReady" graph))
+  (when (state/sticky-note?)
+    (route-handler/redirect-to-sticky-note-page!)))

@@ -9,6 +9,7 @@
             [electron.ipc :as ipc]
             [frontend.mobile.util :as mobile-util]
             [frontend.spec.storage :as storage-spec]
+            [frontend.sticky-note :as sticky-note]
             [frontend.storage :as storage]
             [frontend.util :as util]
             [frontend.util.cursor :as cursor]
@@ -23,7 +24,11 @@
 ;; Stores main application state
 (defonce ^:large-vars/data-var state
   (let [document-mode? (or (storage/get :document/mode?) false)
-        current-graph  (let [graph (storage/get :git/current-repo)]
+        sticky-params  (sticky-note/current-window-sticky-note-params)
+        sticky-note?   (boolean (:sticky-note? sticky-params))
+        current-graph  (let [graph (or (:repo sticky-params)
+                                       (sticky-note/current-window-repo-param)
+                                       (storage/get :git/current-repo))]
                         (when graph (ipc/ipc "setCurrentGraph" graph))
                         graph)
         ;; The asset alias directories live here, in renderer storage, but the
@@ -83,6 +88,9 @@
 
      ;; ui
      :ui/viewport                           {}
+     :ui/sticky-note?                       sticky-note?
+     :ui/sticky-note-page                   (:page-name sticky-params)
+     :ui/sticky-note-always-on-top?         false
 
      ;; left sidebar
      :ui/navigation-item-collapsed?         {}
@@ -94,7 +102,9 @@
      :ui/settings-open?                     false
      :ui/sidebar-open?                      false
      :ui/sidebar-width                      "40%"
-     :ui/left-sidebar-open?                 (boolean (storage/get "ls-left-sidebar-open?"))
+     :ui/left-sidebar-open?                 (if sticky-note?
+                                              false
+                                              (boolean (storage/get "ls-left-sidebar-open?")))
      :ui/theme                              (or (storage/get :ui/theme) "light")
      :ui/system-theme?                      ((fnil identity (or util/mac? util/win32? false)) (storage/get :ui/system-theme?))
      :ui/custom-theme                       (or (storage/get :ui/custom-theme) {:light {:mode "light"} :dark {:mode "dark"}})
@@ -846,12 +856,33 @@ Similar to re-frame subscriptions"
                      (->> (conj repos repo)
                           (distinct))))))
 
+(defn sticky-note?
+  []
+  (boolean (:ui/sticky-note? @state)))
+
+(defn get-sticky-note-page
+  []
+  (:ui/sticky-note-page @state))
+
+(defn set-sticky-note-page!
+  [page-name]
+  (swap! state assoc :ui/sticky-note-page page-name))
+
+(defn set-sticky-note-always-on-top!
+  [pinned?]
+  (swap! state assoc :ui/sticky-note-always-on-top? (boolean pinned?)))
+
+(defn set-sticky-note-collapsed!
+  [collapsed?]
+  (swap! state assoc :ui/sticky-note-collapsed? (boolean collapsed?)))
+
 (defn set-current-repo!
   [repo]
   (swap! state assoc :git/current-repo repo)
-  (if repo
-    (storage/set :git/current-repo repo)
-    (storage/remove :git/current-repo))
+  (when-not (sticky-note?)
+    (if repo
+      (storage/set :git/current-repo repo)
+      (storage/remove :git/current-repo)))
   (ipc/ipc "setCurrentGraph" repo))
 
 (defn set-preferred-format!
@@ -1113,11 +1144,13 @@ Similar to re-frame subscriptions"
 
 (defn toggle-sidebar-open?!
   []
-  (swap! state update :ui/sidebar-open? not))
+  (when-not (sticky-note?)
+    (swap! state update :ui/sidebar-open? not)))
 
 (defn open-right-sidebar!
   []
-  (swap! state assoc :ui/sidebar-open? true))
+  (when-not (sticky-note?)
+    (swap! state assoc :ui/sidebar-open? true)))
 
 (defn hide-right-sidebar!
   []
@@ -1125,7 +1158,8 @@ Similar to re-frame subscriptions"
 
 (defn sidebar-add-block!
   [repo db-id block-type]
-  (when (not (util/sm-breakpoint?))
+  (when (and (not (sticky-note?))
+             (not (util/sm-breakpoint?)))
     (when db-id
       (update-state! :sidebar/blocks (fn [blocks]
                                        (->> (remove #(= (second %) db-id) blocks)
@@ -1481,8 +1515,9 @@ Similar to re-frame subscriptions"
 
 (defn set-left-sidebar-open!
   [value]
-  (storage/set "ls-left-sidebar-open?" (boolean value))
-  (set-state! :ui/left-sidebar-open? value))
+  (when-not (sticky-note?)
+    (storage/set "ls-left-sidebar-open?" (boolean value))
+    (set-state! :ui/left-sidebar-open? value)))
 
 (defn toggle-left-sidebar!
   []

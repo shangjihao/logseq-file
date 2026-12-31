@@ -612,3 +612,74 @@ export async function deepReadDir(dirPath, flat = true) {
 
   return ret
 }
+
+export function buildMainWindowUrl(baseUrl, repo) {
+  const url = new URL(baseUrl)
+  if (typeof repo === 'string' && repo.length > 0) {
+    url.searchParams.set('repo', repo)
+  }
+  return url.toString()
+}
+
+export function buildStickyNoteUrl(baseUrl, repo, pageName) {
+  const url = new URL(baseUrl)
+  url.searchParams.set('sticky-note', '1')
+  if (typeof repo === 'string' && repo.length > 0) {
+    url.searchParams.set('repo', repo)
+  }
+  if (typeof pageName === 'string' && pageName.length > 0) {
+    url.searchParams.set('page', pageName)
+  } else {
+    url.searchParams.set('standby', '1')
+  }
+  return url.toString()
+}
+
+export function stickyNoteKey(graphDir, pageName) {
+  const dir = typeof graphDir === 'string' ? graphDir.normalize('NFC') : ''
+  const name = typeof pageName === 'string'
+    ? pageName.normalize('NFC').trim().replace(/^\/+|\/+$/g, '').toLowerCase()
+    : ''
+  return `${dir}::${name}`
+}
+
+const STICKY_NOTE_HEADER_HEIGHT = 36
+const STICKY_NOTE_MIN_WIDTH = 320
+const STICKY_NOTE_MIN_HEIGHT = 280
+const STICKY_NOTE_DEFAULT_HEIGHT = 580
+
+export function computeStickyNoteCollapseTransition(opts = {}) {
+  const width = Math.max(Number(opts['width']) || 460, STICKY_NOTE_MIN_WIDTH)
+  const height = Number(opts['height']) || STICKY_NOTE_DEFAULT_HEIGHT
+  const savedHeight = opts['savedHeight']
+  const collapse = Boolean(opts['collapse'])
+
+  if (collapse) {
+    const remembered = height > STICKY_NOTE_HEADER_HEIGHT
+      ? height
+      : (typeof savedHeight === 'number' && savedHeight > STICKY_NOTE_HEADER_HEIGHT
+        ? savedHeight
+        : STICKY_NOTE_DEFAULT_HEIGHT)
+    return {
+      collapsed: true,
+      width,
+      height: STICKY_NOTE_HEADER_HEIGHT,
+      minWidth: STICKY_NOTE_MIN_WIDTH,
+      minHeight: STICKY_NOTE_HEADER_HEIGHT,
+      savedHeight: remembered
+    }
+  }
+
+  const targetHeight = typeof savedHeight === 'number' && savedHeight >= STICKY_NOTE_MIN_HEIGHT
+    ? savedHeight
+    : STICKY_NOTE_DEFAULT_HEIGHT
+  return {
+    collapsed: false,
+    width,
+    height: targetHeight,
+    minWidth: STICKY_NOTE_MIN_WIDTH,
+    minHeight: STICKY_NOTE_MIN_HEIGHT,
+    savedHeight: null
+  }
+}
+

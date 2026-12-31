@@ -8,6 +8,7 @@
             ["path" :as node-path]
             ["url" :as URL]
             [electron.state :as state]
+            ["/electron/utils" :as js-utils]
             [cljs-bean.core :as bean]
             [clojure.core.async :as async]
             [clojure.string :as string]))
@@ -123,16 +124,143 @@
   [^js win]
   (when (.isMinimized ^object win)
     (.restore win))
+  (when-not (.isVisible win)
+    (.show win))
   ;; Ref: https://github.com/electron/electron/issues/8734
   (.setVisibleOnAllWorkspaces win true)
   (.focus win)
   (.setVisibleOnAllWorkspaces win false))
+
+(defn position-sticky-note-window!
+  [^js win]
+  (when (and win (not (.isDestroyed win)))
+    (let [offset  (* 28 (mod (state/get-sticky-note-count) 8))
+          focused (.getFocusedWindow BrowserWindow)]
+      (when (and focused (not (.isDestroyed focused)) (not= focused win))
+        (let [bounds (.getBounds focused)]
+          (.setPosition win (+ (.-x bounds) 40 offset) (+ (.-y bounds) 40 offset)))))))
+
+(defn create-sticky-note-window!
+  [repo page-name]
+  (let [url        (js-utils/buildStickyNoteUrl MAIN_WINDOW_ENTRY repo page-name)
+        offset     (* 28 (mod (state/get-sticky-note-count) 8))
+        focused    (.getFocusedWindow BrowserWindow)
+        pos-opts   (when (and focused (not (.isDestroyed focused)))
+                     (let [bounds (.getBounds focused)]
+                       {:x (+ (.-x bounds) 40 offset)
+                        :y (+ (.-y bounds) 40 offset)}))
+        win-opts   (cond->
+                    {:backgroundColor "#fff"
+                     :width           460
+                     :height          580
+                     :minWidth        320
+                     :minHeight       280
+                     :frame           false
+                     :maximizable     false
+                     :fullscreenable  false
+                     :autoHideMenuBar true
+                     :show            false
+                     :webPreferences
+                     {:plugins                 true
+                      :nodeIntegration         false
+                      :nodeIntegrationInWorker false
+                      :nativeWindowOpen        true
+                      :sandbox                 false
+                      :webSecurity             (not dev?)
+                      :contextIsolation        true
+                      :spellcheck              ((fnil identity true) (cfgs/get-item :spell-check))
+                      :enableBlinkFeatures     'OverlayScrollbars'
+                      :preload                 (node-path/join js/__dirname "js/preload.js")}}
+
+                     pos-opts
+                     (merge pos-opts)
+
+                     linux?
+                     (assoc :icon (node-path/join js/__dirname "icons/logseq.png")))
+        win        (BrowserWindow. (clj->js win-opts))]
+    (.loadURL win url)
+    win))
 
 (defn get-graph-all-windows
   [graph-path] ;; graph-path == dir
   (->> (group-by second (:window/graph @state/state))
        (#(get % graph-path))
        (map first)))
+
+(defn get-graph-main-windows
+  [graph-path]
+  (->> (get-graph-all-windows graph-path)
+       (filter (fn [^js window]
+                 (and window
+                      (not (.isDestroyed window))
+                      (not (state/sticky-note-window? window)))))))
+
+(defn- cleanup-and-destroy-sticky-note!
+  [^js win close-watcher-f]
+  (when-let [dir (state/get-window-graph-path win)]
+    (close-watcher-f win dir))
+  (state/close-window! win)
+  (state/reseed-asset-roots!)
+  (when (and win (not (.isDestroyed win)))
+    (destroy-window! win)))
+
+(defn destroy-pooled-sticky-notes!
+  [close-watcher-f]
+  (doseq [^js win (state/get-all-pooled-sticky-notes)]
+    (cleanup-and-destroy-sticky-note! win close-watcher-f)))
+
+(defn set-sticky-note-collapsed!
+  [^js win collapse?]
+  (when (and win (not (.isDestroyed win)))
+    (let [bounds (.getBounds win)
+          {:keys [saved-height]} (state/get-sticky-note-meta win)
+          ^js next (js-utils/computeStickyNoteCollapseTransition
+                    #js {:width       (.-width bounds)
+                         :height      (.-height bounds)
+                         :savedHeight saved-height
+                         :collapse    (boolean collapse?)})]
+      (.setMinimumSize win (.-minWidth next) (.-minHeight next))
+      (.setBounds win #js {:x      (.-x bounds)
+                           :y      (.-y bounds)
+                           :width  (.-width next)
+                           :height (.-height next)})
+      (state/set-sticky-note-collapsed-state! win (.-collapsed next) (.-savedHeight next))
+      (boolean (.-collapsed next)))))
+
+(defn sticky-note-close-handler
+  "Fast close handler for sticky note windows: hides immediately (0ms perceived close),
+   skips full-graph persist-db!, flushes the active page, and recycles up to 1 idle
+   window per graph into the pre-warmed pool for instant reopen."
+  [^js win close-watcher-f e]
+  (.preventDefault e)
+  (if @*quitting?
+    (cleanup-and-destroy-sticky-note! win close-watcher-f)
+    (let [{:keys [graph-dir repo collapsed?]} (state/get-sticky-note-meta win)
+          dir (or graph-dir (state/get-window-graph-path win))
+          web-contents (.-webContents win)]
+      (when (and win (not (.isDestroyed win)))
+        (.hide win)
+        (.setAlwaysOnTop win false)
+        (when collapsed?
+          (set-sticky-note-collapsed! win false)))
+      (when (and web-contents (not (.isDestroyed web-contents)))
+        (.send web-contents "stickyNoteFlush"))
+      (state/unregister-sticky-note! win)
+      (let [existing-pooled (when dir (state/get-pooled-sticky-note dir))
+            can-recycle?    (and dir
+                                 (or (nil? existing-pooled)
+                                     (.isDestroyed ^js existing-pooled))
+                                 (seq (get-graph-main-windows dir)))]
+        (if can-recycle?
+          (do
+            (state/put-pooled-sticky-note! dir win repo)
+            (when (and web-contents (not (.isDestroyed web-contents)))
+              (.send web-contents "stickyNoteEnterStandby")))
+          (js/setTimeout #(cleanup-and-destroy-sticky-note! win close-watcher-f) 150))))))
+
+(defn on-sticky-note-close-actions!
+  [^js win close-watcher-f]
+  (.on win "close" (fn [e] (sticky-note-close-handler win close-watcher-f e))))
 
 (defn graph-has-other-windows? [win dir]
   (let [windows (get-graph-all-windows dir)]

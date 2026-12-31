@@ -324,11 +324,14 @@
     (.preventDefault e)
 
     (let [windows (win/get-all-windows)
+          non-sticky-windows (remove state/sticky-note-window? windows)
           window @*win
-          multiple-windows? (> (count windows) 1)]
+          multiple-windows? (> (count non-sticky-windows) 1)]
       (cond
         (or multiple-windows? (not mac?) @win/*quitting?)
         (when window
+          (when-not multiple-windows?
+            (win/destroy-pooled-sticky-notes! handler/close-watcher-when-orphaned!))
           (win/close-handler win handler/close-watcher-when-orphaned! e)
           (reset! *win nil))
 
@@ -420,9 +423,12 @@
                ;; main window events
                (.on win "close" #(handle-main-window-close! win %))
                (.on app "before-quit" (fn [_e]
-                                        (reset! win/*quitting? true)))
+                                        (reset! win/*quitting? true)
+                                        (win/destroy-pooled-sticky-notes! handler/close-watcher-when-orphaned!)))
 
-               (.on app "activate" #(when @*win (.show win)))))))))
+               (.on app "activate" #(when-let [^js w @*win]
+                                      (when-not (.isDestroyed w)
+                                        (.show w))))))))))
 
 (defn start []
   (logger/debug "Main - start")

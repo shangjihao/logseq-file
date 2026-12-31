@@ -27,6 +27,7 @@
             [frontend.modules.outliner.file :as outliner-file]
             [frontend.modules.outliner.tree :as outliner-tree]
             [frontend.state :as state]
+            [frontend.sticky-note :as sticky-note]
             [frontend.util :as util]
             [frontend.util.cursor :as cursor]
             [frontend.util.fs :as fs-util]
@@ -909,22 +910,35 @@
          new-name      (string/trim new-name)
          old-page-name (util/page-name-sanity-lc old-name)
          new-page-name (util/page-name-sanity-lc new-name)
-         name-changed? (not= old-name new-name)]
+         name-changed? (not= old-name new-name)
+         renaming-sticky? (and (state/sticky-note?)
+                               (= old-page-name
+                                  (some-> (state/get-sticky-note-page)
+                                          util/page-name-sanity-lc)))]
      (if (and old-name
               new-name
               (not (string/blank? new-name))
               name-changed?)
        (do
-         (cond
-           (= old-page-name new-page-name)
-           (rename-page-aux old-name new-name redirect?)
+         (when renaming-sticky?
+           (state/set-sticky-note-page! new-name))
+         (try
+           (cond
+             (= old-page-name new-page-name)
+             (rename-page-aux old-name new-name redirect?)
 
-           (db/pull [:block/name new-page-name])
-           (merge-pages! old-page-name new-page-name)
+             (db/pull [:block/name new-page-name])
+             (merge-pages! old-page-name new-page-name)
 
-           :else
-           (rename-namespace-pages! repo old-name new-name))
-         (rename-nested-pages old-name new-name))
+             :else
+             (rename-namespace-pages! repo old-name new-name))
+           (rename-nested-pages old-name new-name)
+           (when renaming-sticky?
+             (sticky-note/notify-page-renamed! repo old-name new-name))
+           (catch :default e
+             (when renaming-sticky?
+               (state/set-sticky-note-page! old-name))
+             (throw e))))
        (when (string/blank? new-name)
          (notification/show! "Please use a valid name, empty name is not allowed!" :error)))
      (ui-handler/re-render-root!))))

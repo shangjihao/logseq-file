@@ -14,6 +14,12 @@
          ;; window -> current graph
          :window/graph {}
 
+         ;; sticky-note key -> BrowserWindow
+         :window/sticky-notes {}
+
+         ;; BrowserWindow -> {:key string :graph-dir string :repo string :page-name string}
+         :window/sticky-note-meta {}
+
          ;; job to do when persistGraph is done on renderer
          :window/once-persist-done nil
 
@@ -98,6 +104,114 @@
     path)
   )
 
+(defn register-sticky-note!
+  [window key graph-dir repo page-name]
+  (swap! state (fn [s]
+                 (-> s
+                     (assoc-in [:window/sticky-notes key] window)
+                     (assoc-in [:window/sticky-note-meta window]
+                               {:key key
+                                :graph-dir graph-dir
+                                :repo repo
+                                :page-name page-name
+                                :pooled? false})))))
+
+(defn put-pooled-sticky-note!
+  [graph-dir window repo]
+  (swap! state (fn [s]
+                 (-> s
+                     (assoc-in [:window/sticky-note-pool graph-dir] window)
+                     (assoc-in [:window/sticky-note-meta window]
+                               {:key nil
+                                :graph-dir graph-dir
+                                :repo repo
+                                :page-name nil
+                                :pooled? true})))))
+
+(defn get-pooled-sticky-note
+  [graph-dir]
+  (get-in @state [:window/sticky-note-pool graph-dir]))
+
+(defn pooled-sticky-note?
+  [window]
+  (boolean (get-in @state [:window/sticky-note-meta window :pooled?])))
+
+(defn get-sticky-note-meta
+  [window]
+  (get-in @state [:window/sticky-note-meta window]))
+
+(defn set-sticky-note-collapsed-state!
+  [window collapsed? saved-height]
+  (swap! state (fn [s]
+                 (if (get-in s [:window/sticky-note-meta window])
+                   (update-in s [:window/sticky-note-meta window]
+                              assoc
+                              :collapsed? (boolean collapsed?)
+                              :saved-height saved-height)
+                   s))))
+
+(defn get-all-pooled-sticky-notes
+  []
+  (vec (vals (:window/sticky-note-pool @state))))
+
+(defn take-pooled-sticky-note!
+  [graph-dir]
+  (let [win (get-pooled-sticky-note graph-dir)]
+    (when win
+      (swap! state medley/dissoc-in [:window/sticky-note-pool graph-dir])
+      (when (not (.isDestroyed ^js win))
+        win))))
+
+(defn remove-pooled-sticky-note!
+  [window]
+  (swap! state (fn [s]
+                 (let [dir (get-in s [:window/sticky-note-meta window :graph-dir])]
+                   (if (and dir (= window (get-in s [:window/sticky-note-pool dir])))
+                     (medley/dissoc-in s [:window/sticky-note-pool dir])
+                     s)))))
+
+(defn unregister-sticky-note!
+  [window]
+  (remove-pooled-sticky-note! window)
+  (swap! state (fn [s]
+                 (let [k (get-in s [:window/sticky-note-meta window :key])]
+                   (cond-> (medley/dissoc-in s [:window/sticky-note-meta window])
+                     (and k (= window (get-in s [:window/sticky-notes k])))
+                     (medley/dissoc-in [:window/sticky-notes k]))))))
+
+(defn get-sticky-note-window
+  [key]
+  (get-in @state [:window/sticky-notes key]))
+
+(defn sticky-note-window?
+  [window]
+  (contains? (:window/sticky-note-meta @state) window))
+
+(defn get-sticky-note-count
+  []
+  (count (remove (comp :pooled? val) (:window/sticky-note-meta @state))))
+
+(defn update-sticky-note-page!
+  [window new-key new-page-name]
+  (swap! state (fn [s]
+                 (if-let [meta (get-in s [:window/sticky-note-meta window])]
+                   (let [old-key (:key meta)
+                         occupant (get-in s [:window/sticky-notes new-key])
+                         collision? (and occupant
+                                         (not= occupant window)
+                                         (not (.isDestroyed ^js occupant)))]
+                     (-> s
+                         (cond-> (and old-key (= window (get-in s [:window/sticky-notes old-key])))
+                           (medley/dissoc-in [:window/sticky-notes old-key]))
+                         (cond-> (not collision?)
+                           (assoc-in [:window/sticky-notes new-key] window))
+                         (assoc-in [:window/sticky-note-meta window]
+                                   (assoc meta
+                                          :key (if collision? nil new-key)
+                                          :page-name new-page-name))))
+                   s))))
+
 (defn close-window!
   [window]
+  (unregister-sticky-note! window)
   (swap! state medley/dissoc-in [:window/graph window]))

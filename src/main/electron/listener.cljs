@@ -17,6 +17,7 @@
             [frontend.handler.ui :as ui-handler]
             [frontend.handler.user :as user]
             [frontend.handler.search :as search-handler]
+            [frontend.modules.outliner.file :as outliner-file]
             [frontend.state :as state]
             [frontend.ui :as ui]
             [logseq.common.path :as path]
@@ -33,9 +34,21 @@
   []
   ;; only persist current db!
   ;; TODO rename the function and event to persist-db
-  (repo-handler/persist-db! {:before     #(ui/notify-graph-persist!)
-                             :on-success #(ipc/ipc "persistent-dbs-saved")
-                             :on-error   #(ipc/ipc "persistent-dbs-error")}))
+  (let [do-persist! (fn []
+                      (repo-handler/persist-db! {:before     #(ui/notify-graph-persist!)
+                                                 :on-success #(ipc/ipc "persistent-dbs-saved")
+                                                 :on-error   #(ipc/ipc "persistent-dbs-error")}))]
+    (if (state/sticky-note?)
+      (do
+        (editor-handler/save-current-block! {})
+        (let [flush-res (outliner-file/flush-page! (state/get-current-repo)
+                                                   (state/get-sticky-note-page))]
+          (if (p/promise? flush-res)
+            (-> flush-res
+                (p/catch (fn [_] nil))
+                (p/then (fn [_] (do-persist!))))
+            (do-persist!))))
+      (do-persist!))))
 
 
 (defn listen-persistent-dbs!
@@ -193,4 +206,29 @@
 (defn listen!
   []
   (listen-to-electron!)
+  (safe-api-call "stickyNoteSwitchPage"
+                 (fn [data]
+                   (let [{:keys [page-name always-on-top]} (bean/->clj data)]
+                     (when (and (string? page-name) (seq page-name))
+                       (state/set-sticky-note-always-on-top! (boolean always-on-top))
+                       (state/set-sticky-note-collapsed! false)
+                       (state/set-sticky-note-page! page-name)
+                       (route-handler/redirect-to-sticky-note-page! page-name)))))
+
+  (safe-api-call "stickyNoteFlush"
+                 (fn [_]
+                   (when (state/sticky-note?)
+                     (editor-handler/save-current-block! {})
+                     (outliner-file/flush-page! (state/get-current-repo)
+                                                (state/get-sticky-note-page)))))
+
+  (safe-api-call "stickyNoteEnterStandby"
+                 (fn [_]
+                   (when (state/sticky-note?)
+                     (when-let [el (and (exists? js/document) (.-activeElement js/document))]
+                       (when (fn? (.-blur el)) (.blur el)))
+                     (state/set-sticky-note-always-on-top! false)
+                     (state/set-sticky-note-collapsed! false)
+                     (state/set-sticky-note-page! nil))))
+
   (listen-persistent-dbs!))

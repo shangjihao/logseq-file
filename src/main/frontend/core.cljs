@@ -8,6 +8,8 @@
             [frontend.page :as page]
             [frontend.routes :as routes]
             [frontend.spec]
+            [frontend.state :as state]
+            [frontend.sticky-note :as sticky-note]
             [frontend.log]
             [reitit.frontend :as rf]
             [reitit.frontend.easy :as rfe]
@@ -22,11 +24,15 @@
    (rf/router routes/routes nil)
    (fn [route]
      (route-handler/set-route-match! route)
-     (plugin-handler/hook-plugin-app
-      :route-changed (select-keys route [:template :path :parameters])))
+     (when (or (not (state/sticky-note?))
+               (sticky-note/sticky-note-allowed-route? (state/get-sticky-note-page) route))
+       (plugin-handler/hook-plugin-app
+        :route-changed (select-keys route [:template :path :parameters]))))
 
    ;; set to false to enable HistoryAPI
-   {:use-fragment true}))
+   {:use-fragment true})
+  (when (state/sticky-note?)
+    (route-handler/redirect-to-sticky-note-page!)))
 
 (defn display-welcome-message
   []
