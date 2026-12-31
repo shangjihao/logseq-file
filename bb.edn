@@ -12,7 +12,7 @@
   {:mvn/version "1.4.100"}}
  :pods
  {clj-kondo/clj-kondo {:version "2026.04.15"}
-  org.babashka/fswatcher {:version "0.0.3"}}
+  org.babashka/fswatcher {:version "0.0.7"}}
  :tasks
  {dev:desktop-watch
   logseq.tasks.dev.desktop/watch
