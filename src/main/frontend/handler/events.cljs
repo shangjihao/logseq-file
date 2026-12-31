@@ -676,6 +676,9 @@
   ;; Ensure the graph only has ONE window instance
   (async/go
     (async/<! (sync/<sync-stop))
+    (when (util/electron?)
+      (when-let [repo (state/get-current-repo)]
+        (async/<! (p->c (ipc/ipc "destroyGraphPooledStickyNote" repo)))))
     (repo-handler/re-index!
      nfs-handler/rebuild-index!
      #(do (page-handler/create-today-journal!)
