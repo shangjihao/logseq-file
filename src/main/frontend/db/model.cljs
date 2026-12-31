@@ -803,9 +803,10 @@ independent of format as format specific heading characters are stripped"
         (let [start-page? (:block/name (db-utils/entity start-id))]
           (when-not start-page?
             (let [previous-blocks (take-while (fn [b] (not= start-id (:db/id b))) @result)
-                  limit (-> (max (- initial-blocks-length (count previous-blocks))
-                                 (count tx-block-ids))
-                            (+ 25))
+                  target-count (max initial-blocks-length (count @result))
+                  limit (+ (max (- target-count (count previous-blocks)) 0)
+                           (count tx-block-ids)
+                           25)
                   more (get-paginated-blocks-no-cache current-db start-id {:limit limit
                                                                            :include-start? true
                                                                            :scoped-block-id scoped-block-id})]
