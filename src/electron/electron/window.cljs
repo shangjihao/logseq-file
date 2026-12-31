@@ -262,12 +262,19 @@
   [^js win close-watcher-f]
   (.on win "close" (fn [e] (sticky-note-close-handler win close-watcher-f e))))
 
+(defn get-graph-other-windows
+  [^js win dir]
+  (let [win-id (when (and win (not (.isDestroyed win)))
+                 (.-id win))]
+    (->> (get-graph-all-windows dir)
+         (filter (fn [^js window]
+                   (and window
+                        (not (.isDestroyed window))
+                        (or (nil? win-id)
+                            (not= win-id (.-id window)))))))))
+
 (defn graph-has-other-windows? [win dir]
-  (let [windows (get-graph-all-windows dir)]
-        ;; windows (filter #(.isVisible %) windows) ;; for mac .hide windows. such windows should also included
-    (boolean (some (fn [^js window] (and (not (.isDestroyed window))
-                                         (not= (.-id win) (.-id window))))
-                   windows))))
+  (boolean (seq (get-graph-other-windows win dir))))
 
 (defn- open-default-app!
   [url default-open]

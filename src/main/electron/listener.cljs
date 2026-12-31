@@ -7,6 +7,7 @@
             [electron.ipc :as ipc]
             [frontend.db :as db]
             [frontend.db.model :as db-model]
+            [frontend.db.react :as react]
             [frontend.fs.sync :as sync]
             [frontend.fs.watcher-handler :as watcher-handler]
             [frontend.handler.editor :as editor-handler]
@@ -22,7 +23,8 @@
             [frontend.ui :as ui]
             [logseq.common.path :as path]
             [logseq.graph-parser.util :as gp-util]
-            [promesa.core :as p]))
+            [promesa.core :as p]
+            [rum.core :as rum]))
 
 (defn- safe-api-call
   "Force the callback result to be nil, otherwise, ipc calls could lead to
@@ -135,8 +137,10 @@
                    (let [{:keys [graph tx-data]} (bean/->clj data)
                          tx-data (db/string->db (:data tx-data))]
                      (when-let [conn (db/get-db graph false)]
-                       (d/transact! conn tx-data {:dbsync? true}))
-                     (ui-handler/re-render-root!))))
+                       (let [tx-report (d/transact! conn tx-data {:dbsync? true})]
+                         (react/refresh! graph tx-report)))
+                     (when-let [component (state/get-root-component)]
+                       (rum/request-render component)))))
 
   (safe-api-call "persistGraph"
                  ;; electron is requesting window for persisting a graph in it's db

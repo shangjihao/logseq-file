@@ -3,11 +3,13 @@
             [frontend.db.model :as model]
             [frontend.db :as db]
             [frontend.db.conn :as conn]
+            [frontend.db.react :as react]
             [logseq.db.schema :as db-schema]
             [frontend.test.helper :as test-helper :refer [load-test-files]]
             [datascript.core :as d]
             [shadow.resource :as rc]
             [clojure.set :as set]
+            [clojure.string :as string]
             [clojure.edn :as edn]))
 
 (use-fixtures :each {:before test-helper/start-test-db!
@@ -202,3 +204,95 @@ foo:: bar"}])
         "Property value text is not modified")
     (is (contains? public-values "true")
         "Property value that is not text is not modified")))
+
+(deftest build-paginated-blocks-from-cache-preserves-loaded-blocks
+  (let [total-blocks 120
+        content (->> (range 1 (inc total-blocks))
+                     (map #(str "- block " %))
+                     (string/join "\n"))]
+    (load-test-files [{:file/path "pages/long-page.md"
+                       :file/content content}])
+    (let [conn (conn/get-db test-helper/test-db false)
+          page (db/entity test-helper/test-db [:block/name "long-page"])
+          page-id (:db/id page)
+          all-blocks (vec (model/get-paginated-blocks-no-cache @conn page-id {:limit 200}))
+          _ (is (= total-blocks (count all-blocks)))
+          block-10 (nth all-blocks 9)
+          block-10-id (:db/id block-10)
+          block-11 (nth all-blocks 10)
+          block-11-id (:db/id block-11)
+          block-12-id (:db/id (nth all-blocks 11))
+          *result (atom all-blocks)]
+
+      ;; :collapse-expand-blocks near the top of a long page
+      (let [tx-report (d/transact! conn [{:db/id block-10-id :block/collapsed? true}]
+                                   {:outliner-op :collapse-expand-blocks})
+            updated (#'model/build-paginated-blocks-from-cache
+                     test-helper/test-db tx-report *result :collapse-expand-blocks
+                     page-id page-id [block-10-id] nil)]
+        (is (= total-blocks (count updated))
+            "collapse/expand near top must keep all previously loaded blocks"))
+
+      ;; :move-blocks near the top of a long page
+      (let [tx-report {:db-before @conn
+                       :tx-meta {:outliner-op :move-blocks
+                                 :move-blocks [block-10-id]
+                                 :target block-12-id
+                                 :from-page page-id
+                                 :to-page page-id}}
+            updated (#'model/build-paginated-blocks-from-cache
+                     test-helper/test-db tx-report *result :move-blocks
+                     page-id page-id [block-10-id block-12-id] nil)]
+        (is (= total-blocks (count updated))
+            "move-blocks near top must keep all previously loaded blocks"))
+
+      ;; :insert-blocks near the top of a long page
+      (let [new-uuid (random-uuid)
+            tx-report (d/transact! conn
+                                   [{:db/id -1
+                                     :block/uuid new-uuid
+                                     :block/page page-id
+                                     :block/parent page-id
+                                     :block/left block-10-id
+                                     :block/content "inserted block"
+                                     :block/format :markdown}
+                                    {:db/id block-11-id
+                                     :block/left -1}]
+                                   {:outliner-op :insert-blocks})
+            new-block-id (get (:tempids tx-report) -1)
+            updated (#'model/build-paginated-blocks-from-cache
+                     test-helper/test-db tx-report *result :insert-blocks
+                     page-id page-id [new-block-id block-11-id] nil)]
+        (is (= (inc total-blocks) (count updated))
+            "insert-blocks near top must keep all previously loaded blocks plus the inserted block")))))
+
+(deftest dbsync-refresh-preserves-loaded-paginated-blocks
+  (let [total-blocks 120
+        content (->> (range 1 (inc total-blocks))
+                     (map #(str "- block " %))
+                     (string/join "\n"))]
+    (load-test-files [{:file/path "pages/long-sync-page.md"
+                       :file/content content}])
+    (let [conn (conn/get-db test-helper/test-db false)
+          page (db/entity test-helper/test-db [:block/name "long-sync-page"])
+          page-id (:db/id page)
+          ;; Initial reactive query loads initial-blocks-length (50)
+          _ (model/get-paginated-blocks test-helper/test-db page-id)
+          query-k [test-helper/test-db :frontend.db.react/page-blocks page-id]
+          all-blocks (->> (model/get-paginated-blocks-no-cache @conn page-id {:limit 200})
+                          (mapv #(db/pull test-helper/test-db '[* :block/_refs] (:db/id %))))]
+      ;; Simulate user scrolling down so all 120 blocks are loaded into the reactive query cache
+      (react/swap-new-result! query-k (constantly all-blocks))
+      (is (= total-blocks (count @(react/get-query-cached-result query-k))))
+      ;; Simulate receiving a dbsync transaction from another window editing block 10
+      (let [block-10-id (:db/id (nth all-blocks 9))
+            tx-report (d/transact! conn [{:db/id block-10-id :block/content "block 10 synced"}]
+                                   {:dbsync? true})]
+        (react/refresh! test-helper/test-db tx-report)
+        (let [after-sync @(react/get-query-cached-result query-k)]
+          (is (= total-blocks (count after-sync))
+              "dbsync refresh must not truncate previously loaded paginated blocks")
+          (is (= "block 10 synced" (:block/content (nth after-sync 9)))
+              "dbsync refresh must reflect the synced block content"))))))
+
+

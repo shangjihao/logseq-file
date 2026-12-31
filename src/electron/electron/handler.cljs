@@ -620,9 +620,9 @@
   (doseq [window (win/get-all-windows)]
     (utils/send-to-renderer window "graphUnlinked" (bean/->clj repo))))
 
-(defmethod handle :dbsync [^js _win [_ graph tx-data]]
+(defmethod handle :dbsync [^js win [_ graph tx-data]]
   (let [dir (utils/get-graph-dir graph)]
-    (doseq [window (win/get-graph-all-windows dir)]
+    (doseq [window (win/get-graph-other-windows win dir)]
       (utils/send-to-renderer window "dbsync"
                               (bean/->clj {:graph graph
                                            :tx-data tx-data})))))
