@@ -21,7 +21,8 @@ module.exports = {
     'postcss-functions': { functions: { or } },
     'tailwindcss/nesting': 'postcss-nested',
     tailwindcss: {},
-    'autoprefixer': {},
-    ...(process.env.NODE_ENV === 'production' ? { cssnano: {} } : {})
+    ...(process.env.NODE_ENV === 'production'
+      ? { autoprefixer: {}, cssnano: {} }
+      : {})
   }
 }
