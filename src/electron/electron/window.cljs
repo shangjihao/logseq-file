@@ -187,6 +187,14 @@
        (#(get % graph-path))
        (map first)))
 
+(defn get-graph-active-windows
+  [graph-path]
+  (->> (get-graph-all-windows graph-path)
+       (remove (fn [^js window]
+                 (or (nil? window)
+                     (.isDestroyed window)
+                     (state/pooled-sticky-note? window))))))
+
 (defn get-graph-main-windows
   [graph-path]
   (->> (get-graph-all-windows graph-path)
@@ -203,6 +211,11 @@
   (state/reseed-asset-roots!)
   (when (and win (not (.isDestroyed win)))
     (destroy-window! win)))
+
+(defn destroy-graph-pooled-sticky-note!
+  [graph-path close-watcher-f]
+  (when-let [^js win (state/take-pooled-sticky-note! graph-path)]
+    (cleanup-and-destroy-sticky-note! win close-watcher-f)))
 
 (defn destroy-pooled-sticky-notes!
   [close-watcher-f]

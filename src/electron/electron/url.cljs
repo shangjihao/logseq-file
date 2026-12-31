@@ -38,7 +38,7 @@
         [page-name block-id file] (get-URL-decoded-params parsed-url ["page" "block-id" "file"])
         graph-name (when graph-identifier (handler/get-graph-name graph-identifier))]
     (if graph-name
-      (p/let [window-on-graph (first (win/get-graph-all-windows (utils/get-graph-dir graph-name)))
+      (p/let [window-on-graph (first (win/get-graph-main-windows (utils/get-graph-dir graph-name)))
               open-new-window? (or force-new-window? (not window-on-graph))
               _ (when (and force-new-window? window-on-graph)
                   (handler/broadcast-persist-graph! graph-name))]

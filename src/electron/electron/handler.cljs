@@ -633,7 +633,7 @@
 
 (defmethod handle :graphHasMultipleWindows [^js _win [_ graph]]
   (let [dir (utils/get-graph-dir graph)
-        windows (win/get-graph-all-windows dir)]
+        windows (win/get-graph-active-windows dir)]
     (> (count windows) 1)))
 
 (defmethod handle :addDirWatcher [^js _window [_ dir options]]
@@ -781,6 +781,11 @@
       (state/update-sticky-note-page! win new-key new-page-name)))
   nil)
 
+(defmethod handle :destroyGraphPooledStickyNote [^js _win [_ graph]]
+  (when-let [dir (safe-graph-dir graph)]
+    (win/destroy-graph-pooled-sticky-note! dir close-watcher-when-orphaned!))
+  nil)
+
 (defmethod handle :graphReady [window [_ graph-name]]
   (when-let [f (:window/once-graph-ready @state/state)]
     (f window graph-name)
@@ -880,8 +885,8 @@
   [graph-name]
   (p/create (fn [resolve _reject]
               (let [graph-path (utils/get-graph-dir graph-name)
-                    windows (win/get-graph-all-windows graph-path)
-                    tar-graph-win (first windows)]
+                    tar-graph-win (or (first (win/get-graph-main-windows graph-path))
+                                      (first (win/get-graph-active-windows graph-path)))]
                 (if tar-graph-win
                   ;; if no such graph, skip directly
                   (do (state/set-state! :window/once-persist-done #(resolve nil))
