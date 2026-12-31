@@ -21,7 +21,12 @@
           page "Project/A & B? #1 100% 笔记"
           search (str "?sticky-note=1&repo=" (js/encodeURIComponent repo)
                       "&page=" (js/encodeURIComponent page))]
-      (is (= {:sticky-note? true :repo repo :page-name page}
+      (is (= {:sticky-note? true :standby? false :repo repo :page-name page}
+             (sticky-note/parse-sticky-note-params search)))))
+  (testing "parses standby=1 for pre-warmed pool windows"
+    (let [repo "logseq_local_/Users/me/My Graph"
+          search (str "?sticky-note=1&standby=1&repo=" (js/encodeURIComponent repo))]
+      (is (= {:sticky-note? true :standby? true :repo repo :page-name nil}
              (sticky-note/parse-sticky-note-params search))))))
 
 (deftest parse-window-repo-param-test

@@ -686,6 +686,20 @@
     (win/setup-window-listeners! w)
     w))
 
+(defn warm-sticky-note-pool!
+  [repo]
+  (when-not @win/*quitting?
+    (when-let [graph-dir (safe-graph-dir repo)]
+      (let [existing (state/get-pooled-sticky-note graph-dir)]
+        (when (and (or (nil? existing) (.isDestroyed ^js existing))
+                   (seq (win/get-graph-main-windows graph-dir)))
+          (logger/info ::warm-sticky-note-pool {:repo repo})
+          (let [^js swin (win/create-sticky-note-window! repo nil)]
+            (state/put-pooled-sticky-note! graph-dir swin repo)
+            (win/on-sticky-note-close-actions! swin close-watcher-when-orphaned!)
+            (win/setup-window-listeners! swin)
+            swin))))))
+
 (defn open-sticky-note-window!
   [repo page-name]
   (let [graph-dir (safe-graph-dir repo)
@@ -695,11 +709,20 @@
       (do
         (win/switch-to-window! existing)
         existing)
-      (let [^js swin (win/create-sticky-note-window! repo page-name)]
-        (state/register-sticky-note! swin key graph-dir repo page-name)
-        (win/on-close-actions! swin close-watcher-when-orphaned!)
-        (win/setup-window-listeners! swin)
-        swin))))
+      (if-let [^js pooled (when graph-dir (state/take-pooled-sticky-note! graph-dir))]
+        (do
+          (win/position-sticky-note-window! pooled)
+          (.setAlwaysOnTop pooled false)
+          (state/register-sticky-note! pooled key graph-dir repo page-name)
+          (utils/send-to-renderer pooled "stickyNoteSwitchPage" {:page-name page-name
+                                                                 :always-on-top false})
+          (win/switch-to-window! pooled)
+          pooled)
+        (let [^js swin (win/create-sticky-note-window! repo page-name)]
+          (state/register-sticky-note! swin key graph-dir repo page-name)
+          (win/on-sticky-note-close-actions! swin close-watcher-when-orphaned!)
+          (win/setup-window-listeners! swin)
+          swin)))))
 
 (defmethod handle :openStickyNoteWindow [_window [_ repo page-name]]
   (logger/info ::open-sticky-note-window {:repo repo :page-name page-name})
@@ -753,7 +776,11 @@
 (defmethod handle :graphReady [window [_ graph-name]]
   (when-let [f (:window/once-graph-ready @state/state)]
     (f window graph-name)
-    (state/set-state! :window/once-graph-ready nil)))
+    (state/set-state! :window/once-graph-ready nil))
+  (when (and window
+             (not (state/sticky-note-window? window))
+             (string? graph-name))
+    (js/setTimeout #(warm-sticky-note-pool! graph-name) 2500)))
 
 (defmethod handle :reloadWindowPage [^js win]
   (logger/warn ::reload-window-page)
@@ -777,7 +804,8 @@
 (defmethod handle :theme-loaded [^js win]
   (when-not (state/sticky-note-window? win)
     (.manage (windowStateKeeper) win))
-  (.show win))
+  (when-not (state/pooled-sticky-note? win)
+    (.show win)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;
 ;; file-sync-rs-apis ;;

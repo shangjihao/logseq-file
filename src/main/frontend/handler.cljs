@@ -88,7 +88,8 @@
             (p/do! (repo-config-handler/start {:repo repo})
                    (when (config/global-config-enabled?)
                      (global-config-handler/start {:repo repo}))
-                   (when (config/plugin-config-enabled?)
+                   (when (and (config/plugin-config-enabled?)
+                              (not (state/sticky-note?)))
                      (plugin-config-handler/start)))
             (p/finally
               (fn []
@@ -241,7 +242,8 @@
    (when config/dev?
      (enable-datalog-console))
    (persist-var/load-vars)
-   (js/setTimeout instrument! (* 60 1000))))
+   (when-not (state/sticky-note?)
+     (js/setTimeout instrument! (* 60 1000)))))
 
 (defn stop! []
   (prn "stop!"))

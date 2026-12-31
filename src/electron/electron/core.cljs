@@ -330,6 +330,8 @@
       (cond
         (or multiple-windows? (not mac?) @win/*quitting?)
         (when window
+          (when-not multiple-windows?
+            (win/destroy-pooled-sticky-notes! handler/close-watcher-when-orphaned!))
           (win/close-handler win handler/close-watcher-when-orphaned! e)
           (reset! *win nil))
 
@@ -421,7 +423,8 @@
                ;; main window events
                (.on win "close" #(handle-main-window-close! win %))
                (.on app "before-quit" (fn [_e]
-                                        (reset! win/*quitting? true)))
+                                        (reset! win/*quitting? true)
+                                        (win/destroy-pooled-sticky-notes! handler/close-watcher-when-orphaned!)))
 
                (.on app "activate" #(when-let [^js w @*win]
                                       (when-not (.isDestroyed w)

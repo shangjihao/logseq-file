@@ -629,6 +629,8 @@ export function buildStickyNoteUrl(baseUrl, repo, pageName) {
   }
   if (typeof pageName === 'string' && pageName.length > 0) {
     url.searchParams.set('page', pageName)
+  } else {
+    url.searchParams.set('standby', '1')
   }
   return url.toString()
 }

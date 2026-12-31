@@ -33,6 +33,15 @@ describe('buildStickyNoteUrl', () => {
     assert.equal(parsed.searchParams.get('repo'), null)
     assert.equal(parsed.searchParams.get('page'), 'Daily')
   })
+
+  test('sets standby=1 when pageName is null or empty for pre-warmed pool windows', () => {
+    const repo = 'logseq_local_/Users/me/Graph'
+    const parsed = new URL(buildStickyNoteUrl('lsp://logseq.com/electron.html', repo, null))
+    assert.equal(parsed.searchParams.get('sticky-note'), '1')
+    assert.equal(parsed.searchParams.get('standby'), '1')
+    assert.equal(parsed.searchParams.get('repo'), repo)
+    assert.equal(parsed.searchParams.get('page'), null)
+  })
 })
 
 describe('buildMainWindowUrl', () => {

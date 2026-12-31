@@ -32,18 +32,21 @@
 
 (defn parse-sticky-note-params
   "Parse URL query string for sticky-note window parameters.
-   Returns {:sticky-note? true :repo <str> :page-name <str>} or nil."
+   Returns {:sticky-note? true :standby? bool :repo <str> :page-name <str|nil>} or nil."
   [search-str]
   (when (and (string? search-str) (not (string/blank? search-str)))
     (try
       (let [params (js/URLSearchParams. search-str)
             sticky? (= "1" (.get params "sticky-note"))
+            standby? (= "1" (.get params "standby"))
             page-name (.get params "page")
+            has-page? (and (string? page-name) (not (string/blank? page-name)))
             repo (.get params "repo")]
-        (when (and sticky? (string? page-name) (not (string/blank? page-name)))
+        (when (and sticky? (or has-page? standby?))
           {:sticky-note? true
+           :standby? (boolean (and standby? (not has-page?)))
            :repo (when (and (string? repo) (not (string/blank? repo))) repo)
-           :page-name page-name}))
+           :page-name (when has-page? page-name)}))
       (catch :default _ nil))))
 
 (defn parse-window-repo-param

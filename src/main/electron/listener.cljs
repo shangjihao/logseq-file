@@ -206,4 +206,27 @@
 (defn listen!
   []
   (listen-to-electron!)
+  (safe-api-call "stickyNoteSwitchPage"
+                 (fn [data]
+                   (let [{:keys [page-name always-on-top]} (bean/->clj data)]
+                     (when (and (string? page-name) (seq page-name))
+                       (state/set-sticky-note-always-on-top! (boolean always-on-top))
+                       (state/set-sticky-note-page! page-name)
+                       (route-handler/redirect-to-sticky-note-page! page-name)))))
+
+  (safe-api-call "stickyNoteFlush"
+                 (fn [_]
+                   (when (state/sticky-note?)
+                     (editor-handler/save-current-block! {})
+                     (outliner-file/flush-page! (state/get-current-repo)
+                                                (state/get-sticky-note-page)))))
+
+  (safe-api-call "stickyNoteEnterStandby"
+                 (fn [_]
+                   (when (state/sticky-note?)
+                     (when-let [el (and (exists? js/document) (.-activeElement js/document))]
+                       (when (fn? (.-blur el)) (.blur el)))
+                     (state/set-sticky-note-always-on-top! false)
+                     (state/set-sticky-note-page! nil))))
+
   (listen-persistent-dbs!))

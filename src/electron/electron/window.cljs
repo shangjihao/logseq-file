@@ -131,6 +131,15 @@
   (.focus win)
   (.setVisibleOnAllWorkspaces win false))
 
+(defn position-sticky-note-window!
+  [^js win]
+  (when (and win (not (.isDestroyed win)))
+    (let [offset  (* 28 (mod (state/get-sticky-note-count) 8))
+          focused (.getFocusedWindow BrowserWindow)]
+      (when (and focused (not (.isDestroyed focused)) (not= focused win))
+        (let [bounds (.getBounds focused)]
+          (.setPosition win (+ (.-x bounds) 40 offset) (+ (.-y bounds) 40 offset)))))))
+
 (defn create-sticky-note-window!
   [repo page-name]
   (let [url        (js-utils/buildStickyNoteUrl MAIN_WINDOW_ENTRY repo page-name)
@@ -183,6 +192,53 @@
                  (and window
                       (not (.isDestroyed window))
                       (not (state/sticky-note-window? window)))))))
+
+(defn- cleanup-and-destroy-sticky-note!
+  [^js win close-watcher-f]
+  (when-let [dir (state/get-window-graph-path win)]
+    (close-watcher-f win dir))
+  (state/close-window! win)
+  (state/reseed-asset-roots!)
+  (when (and win (not (.isDestroyed win)))
+    (destroy-window! win)))
+
+(defn destroy-pooled-sticky-notes!
+  [close-watcher-f]
+  (doseq [^js win (state/get-all-pooled-sticky-notes)]
+    (cleanup-and-destroy-sticky-note! win close-watcher-f)))
+
+(defn sticky-note-close-handler
+  "Fast close handler for sticky note windows: hides immediately (0ms perceived close),
+   skips full-graph persist-db!, flushes the active page, and recycles up to 1 idle
+   window per graph into the pre-warmed pool for instant reopen."
+  [^js win close-watcher-f e]
+  (.preventDefault e)
+  (if @*quitting?
+    (cleanup-and-destroy-sticky-note! win close-watcher-f)
+    (let [{:keys [graph-dir repo]} (state/get-sticky-note-meta win)
+          dir (or graph-dir (state/get-window-graph-path win))
+          web-contents (.-webContents win)]
+      (when (and win (not (.isDestroyed win)))
+        (.hide win)
+        (.setAlwaysOnTop win false))
+      (when (and web-contents (not (.isDestroyed web-contents)))
+        (.send web-contents "stickyNoteFlush"))
+      (state/unregister-sticky-note! win)
+      (let [existing-pooled (when dir (state/get-pooled-sticky-note dir))
+            can-recycle?    (and dir
+                                 (or (nil? existing-pooled)
+                                     (.isDestroyed ^js existing-pooled))
+                                 (seq (get-graph-main-windows dir)))]
+        (if can-recycle?
+          (do
+            (state/put-pooled-sticky-note! dir win repo)
+            (when (and web-contents (not (.isDestroyed web-contents)))
+              (.send web-contents "stickyNoteEnterStandby")))
+          (js/setTimeout #(cleanup-and-destroy-sticky-note! win close-watcher-f) 150))))))
+
+(defn on-sticky-note-close-actions!
+  [^js win close-watcher-f]
+  (.on win "close" (fn [e] (sticky-note-close-handler win close-watcher-f e))))
 
 (defn graph-has-other-windows? [win dir]
   (let [windows (get-graph-all-windows dir)]

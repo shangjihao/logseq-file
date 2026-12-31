@@ -113,10 +113,56 @@
                                {:key key
                                 :graph-dir graph-dir
                                 :repo repo
-                                :page-name page-name})))))
+                                :page-name page-name
+                                :pooled? false})))))
+
+(defn put-pooled-sticky-note!
+  [graph-dir window repo]
+  (swap! state (fn [s]
+                 (-> s
+                     (assoc-in [:window/sticky-note-pool graph-dir] window)
+                     (assoc-in [:window/sticky-note-meta window]
+                               {:key nil
+                                :graph-dir graph-dir
+                                :repo repo
+                                :page-name nil
+                                :pooled? true})))))
+
+(defn get-pooled-sticky-note
+  [graph-dir]
+  (get-in @state [:window/sticky-note-pool graph-dir]))
+
+(defn pooled-sticky-note?
+  [window]
+  (boolean (get-in @state [:window/sticky-note-meta window :pooled?])))
+
+(defn get-sticky-note-meta
+  [window]
+  (get-in @state [:window/sticky-note-meta window]))
+
+(defn get-all-pooled-sticky-notes
+  []
+  (vec (vals (:window/sticky-note-pool @state))))
+
+(defn take-pooled-sticky-note!
+  [graph-dir]
+  (let [win (get-pooled-sticky-note graph-dir)]
+    (when win
+      (swap! state medley/dissoc-in [:window/sticky-note-pool graph-dir])
+      (when (not (.isDestroyed ^js win))
+        win))))
+
+(defn remove-pooled-sticky-note!
+  [window]
+  (swap! state (fn [s]
+                 (let [dir (get-in s [:window/sticky-note-meta window :graph-dir])]
+                   (if (and dir (= window (get-in s [:window/sticky-note-pool dir])))
+                     (medley/dissoc-in s [:window/sticky-note-pool dir])
+                     s)))))
 
 (defn unregister-sticky-note!
   [window]
+  (remove-pooled-sticky-note! window)
   (swap! state (fn [s]
                  (let [k (get-in s [:window/sticky-note-meta window :key])]
                    (cond-> (medley/dissoc-in s [:window/sticky-note-meta window])
@@ -133,7 +179,7 @@
 
 (defn get-sticky-note-count
   []
-  (count (:window/sticky-note-meta @state)))
+  (count (remove (comp :pooled? val) (:window/sticky-note-meta @state))))
 
 (defn update-sticky-note-page!
   [window new-key new-page-name]
