@@ -21,6 +21,7 @@ Logseq OG (`logseq-og`) is a local-first, file-based knowledge management and ou
 
 - **Browser**: `pnpm install && pnpm watch` → `http://localhost:3001` (also starts shadow-cljs nREPL on port `8701` for `:app` / `:electron`). Release build: `pnpm release` → `static/`.
 - **Desktop (Electron)**: install deps with `pnpm install` and `(cd static && pnpm install)`, then run `bb dev:electron-start` (or `pnpm watch` followed by `pnpm dev-electron-app` once `:app` and `:electron` finish compiling; close any running desktop Logseq first). Release build: `pnpm release-electron` → `static/out/`.
+- **Helper scripts (`scripts/`)**: `./scripts/dev.sh` updates git, ensures deps, and starts Electron dev (`bb dev:electron-start`); `./scripts/install.sh` builds a macOS DMG and installs `Logseq-OG.app` to `/Applications` (`--arch`, `--skip-build`, `--open`).
 - **Windows / mobile setup**: `docs/develop-logseq-on-windows.md`, `docs/develop-logseq-on-mobile.md`.
 
 ## Coding Conventions
