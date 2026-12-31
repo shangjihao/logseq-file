@@ -156,6 +156,7 @@
                      :minWidth        320
                      :minHeight       280
                      :frame           false
+                     :maximizable     false
                      :autoHideMenuBar true
                      :show            false
                      :webPreferences
@@ -207,6 +208,21 @@
   (doseq [^js win (state/get-all-pooled-sticky-notes)]
     (cleanup-and-destroy-sticky-note! win close-watcher-f)))
 
+(defn set-sticky-note-collapsed!
+  [^js win collapse?]
+  (when (and win (not (.isDestroyed win)))
+    (let [bounds (.getBounds win)
+          {:keys [saved-height]} (state/get-sticky-note-meta win)
+          ^js next (js-utils/computeStickyNoteCollapseTransition
+                    #js {:width       (.-width bounds)
+                         :height      (.-height bounds)
+                         :savedHeight saved-height
+                         :collapse    (boolean collapse?)})]
+      (.setMinimumSize win (.-minWidth next) (.-minHeight next))
+      (.setSize win (.-width next) (.-height next))
+      (state/set-sticky-note-collapsed-state! win (.-collapsed next) (.-savedHeight next))
+      (boolean (.-collapsed next)))))
+
 (defn sticky-note-close-handler
   "Fast close handler for sticky note windows: hides immediately (0ms perceived close),
    skips full-graph persist-db!, flushes the active page, and recycles up to 1 idle
@@ -215,12 +231,14 @@
   (.preventDefault e)
   (if @*quitting?
     (cleanup-and-destroy-sticky-note! win close-watcher-f)
-    (let [{:keys [graph-dir repo]} (state/get-sticky-note-meta win)
+    (let [{:keys [graph-dir repo collapsed?]} (state/get-sticky-note-meta win)
           dir (or graph-dir (state/get-window-graph-path win))
           web-contents (.-webContents win)]
       (when (and win (not (.isDestroyed win)))
         (.hide win)
-        (.setAlwaysOnTop win false))
+        (.setAlwaysOnTop win false)
+        (when collapsed?
+          (set-sticky-note-collapsed! win false)))
       (when (and web-contents (not (.isDestroyed web-contents)))
         (.send web-contents "stickyNoteFlush"))
       (state/unregister-sticky-note! win)

@@ -867,7 +867,8 @@
         show-action-bar? (state/sub :mobile/show-action-bar?)
         show-recording-bar? (state/sub :mobile/show-recording-bar?)
         preferred-language (state/sub [:preferred-language])
-        sticky-note? (state/sub :ui/sticky-note?)]
+        sticky-note? (state/sub :ui/sticky-note?)
+        sticky-note-collapsed? (and sticky-note? (state/sub :ui/sticky-note-collapsed?))]
     (theme/container
      {:t             t
       :theme         theme
@@ -894,7 +895,8 @@
                                  :ls-window-controls      (and (not sticky-note?) window-controls?)
                                  :ls-fold-button-on-right fold-button-on-right?
                                  :ls-hl-colored           ls-block-hl-colored?
-                                 :ls-sticky-note          sticky-note?}])}
+                                 :ls-sticky-note          sticky-note?
+                                 :is-sticky-note-collapsed sticky-note-collapsed?}])}
 
       [:button#skip-to-main
        {:on-click #(ui/focus-element (ui/main-node))

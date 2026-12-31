@@ -876,6 +876,10 @@ Similar to re-frame subscriptions"
   [pinned?]
   (swap! state assoc :ui/sticky-note-always-on-top? (boolean pinned?)))
 
+(defn set-sticky-note-collapsed!
+  [collapsed?]
+  (swap! state assoc :ui/sticky-note-collapsed? (boolean collapsed?)))
+
 (defn set-current-repo!
   [repo]
   (swap! state assoc :git/current-repo repo)

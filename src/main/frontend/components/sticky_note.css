@@ -53,3 +53,11 @@
 .ls-sticky-note .bullet-link-wrap {
   cursor: default;
 }
+
+.ls-sticky-note.is-sticky-note-collapsed #main-container {
+  display: none;
+}
+
+.ls-sticky-note.is-sticky-note-collapsed .cp__sticky-note-header {
+  border-bottom: none;
+}

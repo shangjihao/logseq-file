@@ -140,6 +140,16 @@
   [window]
   (get-in @state [:window/sticky-note-meta window]))
 
+(defn set-sticky-note-collapsed-state!
+  [window collapsed? saved-height]
+  (swap! state (fn [s]
+                 (if (get-in s [:window/sticky-note-meta window])
+                   (update-in s [:window/sticky-note-meta window]
+                              assoc
+                              :collapsed? (boolean collapsed?)
+                              :saved-height saved-height)
+                   s))))
+
 (defn get-all-pooled-sticky-notes
   []
   (vec (vals (:window/sticky-note-pool @state))))

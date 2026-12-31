@@ -735,6 +735,9 @@
     (.setAlwaysOnTop win pinned?)
     pinned?))
 
+(defmethod handle :stickyNoteToggleCollapsed [^js win [_ collapse?]]
+  (win/set-sticky-note-collapsed! win collapse?))
+
 (defmethod handle :stickyNoteOpenInApp [^js win [_ repo page-name]]
   (let [graph-dir    (or (safe-graph-dir repo)
                          (state/get-window-graph-path win))

@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import {
   buildMainWindowUrl,
   buildStickyNoteUrl,
+  computeStickyNoteCollapseTransition,
   stickyNoteKey
 } from '../../src/electron/electron/utils.js'
 
@@ -81,5 +82,52 @@ describe('stickyNoteKey', () => {
       stickyNoteKey('/Users/a/graph1', 'Page A'),
       stickyNoteKey('/Users/a/graph1', 'Page B')
     )
+  })
+})
+
+describe('computeStickyNoteCollapseTransition', () => {
+  test('collapses to 36px header height and remembers previous height', () => {
+    const res = computeStickyNoteCollapseTransition({
+      width: 460,
+      height: 580,
+      savedHeight: null,
+      collapse: true
+    })
+    assert.deepEqual(res, {
+      collapsed: true,
+      width: 460,
+      height: 36,
+      minWidth: 320,
+      minHeight: 36,
+      savedHeight: 580
+    })
+  })
+
+  test('expands back to savedHeight and restores minHeight 280', () => {
+    const res = computeStickyNoteCollapseTransition({
+      width: 460,
+      height: 36,
+      savedHeight: 620,
+      collapse: false
+    })
+    assert.deepEqual(res, {
+      collapsed: false,
+      width: 460,
+      height: 620,
+      minWidth: 320,
+      minHeight: 280,
+      savedHeight: null
+    })
+  })
+
+  test('expands to default 580px when savedHeight is missing or too small', () => {
+    const res = computeStickyNoteCollapseTransition({
+      width: 460,
+      height: 36,
+      savedHeight: null,
+      collapse: false
+    })
+    assert.equal(res.height, 580)
+    assert.equal(res.minHeight, 280)
   })
 })

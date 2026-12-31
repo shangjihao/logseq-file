@@ -135,6 +135,16 @@
                     (when on-result
                       (on-result (if (boolean? result) result next-state)))))))))
 
+(defn toggle-collapsed!
+  "Toggle Electron window-shade collapse for the current sticky note window and invoke `on-result`."
+  [currently-collapsed? on-result]
+  (when (util/electron?)
+    (let [next-state (not (boolean currently-collapsed?))]
+      (-> (ipc/ipc "stickyNoteToggleCollapsed" next-state)
+          (p/then (fn [result]
+                    (when on-result
+                      (on-result (if (boolean? result) result next-state)))))))))
+
 (defn close-sticky-note!
   "Flush active edits (if `flush-edit-fn` provided) and close the sticky note window."
   ([] (close-sticky-note! nil))

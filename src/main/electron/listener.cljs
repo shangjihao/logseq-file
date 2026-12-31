@@ -211,6 +211,7 @@
                    (let [{:keys [page-name always-on-top]} (bean/->clj data)]
                      (when (and (string? page-name) (seq page-name))
                        (state/set-sticky-note-always-on-top! (boolean always-on-top))
+                       (state/set-sticky-note-collapsed! false)
                        (state/set-sticky-note-page! page-name)
                        (route-handler/redirect-to-sticky-note-page! page-name)))))
 
@@ -227,6 +228,7 @@
                      (when-let [el (and (exists? js/document) (.-activeElement js/document))]
                        (when (fn? (.-blur el)) (.blur el)))
                      (state/set-sticky-note-always-on-top! false)
+                     (state/set-sticky-note-collapsed! false)
                      (state/set-sticky-note-page! nil))))
 
   (listen-persistent-dbs!))

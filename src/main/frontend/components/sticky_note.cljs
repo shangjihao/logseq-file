@@ -15,11 +15,18 @@
 
 (rum/defc sticky-note-header < rum/reactive
   []
-  (let [pinned?   (state/sub :ui/sticky-note-always-on-top?)
-        page-name (state/sub :ui/sticky-note-page)
-        repo      (state/sub :git/current-repo)
-        flush-fn  #(flush-sticky-note-edits! repo page-name)]
+  (let [pinned?    (state/sub :ui/sticky-note-always-on-top?)
+        collapsed? (state/sub :ui/sticky-note-collapsed?)
+        page-name  (state/sub :ui/sticky-note-page)
+        repo       (state/sub :git/current-repo)
+        flush-fn   #(flush-sticky-note-edits! repo page-name)]
     [:header#head.cp__header.cp__sticky-note-header.flex.flex-row.items-center.justify-between
+     {:on-double-click (fn [^js e]
+                         (let [target (.-target e)]
+                           (when-not (and target (.closest target ".cp__sticky-note-actions"))
+                             (sticky-note/toggle-collapsed!
+                              collapsed?
+                              state/set-sticky-note-collapsed!))))}
      [:div.cp__sticky-note-title.truncate.select-none
       {:title page-name}
       page-name]

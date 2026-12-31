@@ -643,3 +643,43 @@ export function stickyNoteKey(graphDir, pageName) {
   return `${dir}::${name}`
 }
 
+const STICKY_NOTE_HEADER_HEIGHT = 36
+const STICKY_NOTE_MIN_WIDTH = 320
+const STICKY_NOTE_MIN_HEIGHT = 280
+const STICKY_NOTE_DEFAULT_HEIGHT = 580
+
+export function computeStickyNoteCollapseTransition(opts = {}) {
+  const width = Math.max(Number(opts['width']) || 460, STICKY_NOTE_MIN_WIDTH)
+  const height = Number(opts['height']) || STICKY_NOTE_DEFAULT_HEIGHT
+  const savedHeight = opts['savedHeight']
+  const collapse = Boolean(opts['collapse'])
+
+  if (collapse) {
+    const remembered = height > STICKY_NOTE_HEADER_HEIGHT
+      ? height
+      : (typeof savedHeight === 'number' && savedHeight > STICKY_NOTE_HEADER_HEIGHT
+        ? savedHeight
+        : STICKY_NOTE_DEFAULT_HEIGHT)
+    return {
+      collapsed: true,
+      width,
+      height: STICKY_NOTE_HEADER_HEIGHT,
+      minWidth: STICKY_NOTE_MIN_WIDTH,
+      minHeight: STICKY_NOTE_HEADER_HEIGHT,
+      savedHeight: remembered
+    }
+  }
+
+  const targetHeight = typeof savedHeight === 'number' && savedHeight >= STICKY_NOTE_MIN_HEIGHT
+    ? savedHeight
+    : STICKY_NOTE_DEFAULT_HEIGHT
+  return {
+    collapsed: false,
+    width,
+    height: targetHeight,
+    minWidth: STICKY_NOTE_MIN_WIDTH,
+    minHeight: STICKY_NOTE_MIN_HEIGHT,
+    savedHeight: null
+  }
+}
+
