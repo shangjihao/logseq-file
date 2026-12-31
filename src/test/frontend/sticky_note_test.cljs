@@ -124,3 +124,11 @@
         (is (nil? (plugin-handler/hook-plugin :app :theme-mode-changed {:mode "light"} nil))))
       (finally
         (reset! state/state orig)))))
+
+(deftest sticky-note-disables-tooltip-test
+  (let [orig @state/state]
+    (try
+      (swap! state/state assoc :ui/sticky-note? true)
+      (is (false? (state/enable-tooltip?)))
+      (finally
+        (reset! state/state orig)))))

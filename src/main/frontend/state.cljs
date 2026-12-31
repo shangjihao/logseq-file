@@ -702,7 +702,7 @@ Similar to re-frame subscriptions"
 
 (defn enable-tooltip?
   []
-  (if (mobile?)
+  (if (or (mobile?) (sub :ui/sticky-note?))
     false
     (get (sub-config) :ui/enable-tooltip? true)))
 
